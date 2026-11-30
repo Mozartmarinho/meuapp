@@ -90,6 +90,23 @@ class IsolamentoClienteNutricaoTest(unittest.TestCase):
         row = NutClinica.query.filter_by(nome='CLINICA IPANEMA').one()
         self.assertEqual(row.cliente_id, self.ipanema.id)
 
+        pagina = self.client.get('/nutricao/clinicas')
+        self.assertEqual(pagina.status_code, 200)
+        html = pagina.get_data(as_text=True)
+        self.assertIn("onclick='abrirClinica(", html)
+        self.assertIn('"nome": "CLINICA IPANEMA"', html)
+        self.assertNotIn('onclick="abrirClinica({id:', html)
+
+        editado = self.client.put(
+            f"/nutricao/api/clinicas/{row.id}",
+            json={'nome': "3-CM - VASCULAR", 'ativo': False},
+        )
+        self.assertEqual(editado.status_code, 200)
+        self.assertTrue(editado.get_json().get('ok'))
+        db.session.refresh(row)
+        self.assertEqual(row.nome, '3-CM - VASCULAR')
+        self.assertFalse(row.ativo)
+
         mesmo_nome = self.client.post('/nutricao/api/clinicas', json={
             'nome': 'CLINICA SO BONSUCESSO',
             'ativo': True,

@@ -37,7 +37,7 @@
             <button class="btn btn-ghost btn-sm" type="button" onclick="location.href='{{ url_for('nutricao.enfermarias') }}?clinica_id={{ c.id }}'" title="Vincular enfermarias">
               <i class="fas fa-link"></i>
             </button>
-            <button class="btn btn-ghost btn-sm" type="button" onclick="abrirClinica({id:{{ c.id }}, nome: {{ c.nome|tojson }}, ativo: {{ 'true' if c.ativo else 'false' }}})" title="Editar">
+            <button class="btn btn-ghost btn-sm" type="button" onclick='abrirClinica({{ {"id": c.id, "nome": c.nome, "ativo": c.ativo}|tojson }})' title="Editar">
               <i class="fas fa-edit"></i>
             </button>
             <button class="btn btn-ghost btn-sm" type="button" onclick="excluirClinica({{ c.id }})" title="Excluir">
