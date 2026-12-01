@@ -18,6 +18,9 @@ from models import ConfiguracaoEmail, Usuario, db  # noqa: E402
 from password_utils import generate_password_hash  # noqa: E402
 from backup_service import (  # noqa: E402
     HORARIO_PADRAO,
+    _binario_windows,
+    _cnf_temporario,
+    _opcao_defaults_mysql,
     comprimir_xz,
     descomprimir_backup,
     deve_enviar_backup,
@@ -82,6 +85,41 @@ class CompactacaoBackupTest(unittest.TestCase):
                 validar_arquivo_sql(__import__('pathlib').Path(nome), 'meuappdb')
         finally:
             os.remove(nome)
+
+    def test_cnf_grava_sem_fchmod(self):
+        import backup_service
+
+        with patch.object(backup_service.os, 'fchmod', None, create=True), patch.object(
+            backup_service.os, 'chmod', wraps=os.chmod
+        ) as chmod:
+            path = _cnf_temporario()
+        try:
+            chmod.assert_called()
+            with open(path, encoding='utf-8') as fh:
+                primeira = fh.readline().strip()
+            self.assertEqual(primeira, '[client]')
+        finally:
+            os.remove(path)
+
+    def test_defaults_mysql_usa_barra_normal_no_windows(self):
+        opcao = _opcao_defaults_mysql(r'C:\Users\Mozart\AppData\Local\Temp\meuapp-mysql-1.cnf')
+        self.assertEqual(
+            opcao,
+            '--defaults-extra-file=C:/Users/Mozart/AppData/Local/Temp/meuapp-mysql-1.cnf',
+        )
+        com_espaco = _opcao_defaults_mysql(r'C:\Temp\Minha Pasta\a.cnf')
+        self.assertEqual(
+            com_espaco,
+            '--defaults-extra-file="C:/Temp/Minha Pasta/a.cnf"',
+        )
+
+    def test_encontra_mysql_fora_do_path(self):
+        if os.name != 'nt':
+            self.skipTest('busca do cliente MySQL instalado só no Windows')
+        caminho = _binario_windows('mysql')
+        self.assertIsNotNone(caminho)
+        self.assertTrue(os.path.isfile(caminho))
+        self.assertTrue(caminho.lower().endswith('mysql.exe'))
 
 
 class BackupConfigTelaTest(unittest.TestCase):

@@ -58,6 +58,12 @@ class IndicadoresDashboardTest(unittest.TestCase):
         self.assertEqual(dados['tempos'][0]['mediana_resposta_txt'], '3 h')
         self.assertEqual(dados['tempos'][0]['mediana_conclusao_txt'], '7 h')
         self.assertEqual(dados['tempos'][0]['total'], 3)
+        self.assertEqual(dados['tempos'][0]['ocultos'], 0)
+        por_numero = {d['numero']: d['prazo'] for d in dados['tempos'][0]['detalhe']}
+        self.assertEqual(por_numero['OS1'], 'Sim')
+        self.assertEqual(por_numero['OS2'], 'Não')
+        self.assertEqual(por_numero['OS3'], '—')
+        self.assertEqual(dados['execucao'][0]['detalhe'], dados['tempos'][0]['detalhe'])
         self.assertEqual(dados['execucao'][0]['pct_prazo'], 50.0)
         self.assertEqual(dados['execucao'][0]['indice'], 66.7)
         por_tipo = {t['tipo']: t['mediana_txt'] for t in dados['execucao'][0]['tipos']}
@@ -217,6 +223,11 @@ class IndicadoresIncluemOutrosTecnicosTest(unittest.TestCase):
         nomes = [linha['nome'] for linha in dados['execucao']]
         self.assertIn('Joilson Feliciano', nomes)
         self.assertIn('Informática São Geraldo', nomes)
+        joilson = next(linha for linha in dados['execucao'] if linha['nome'] == 'Joilson Feliciano')
+        self.assertEqual(joilson['detalhe'][0]['numero'], 'OS2')
+        self.assertIn('/chamados/', joilson['detalhe'][0]['url'])
+        mozart = next(linha for linha in dados['tempos'] if linha['nome'] == 'Informática São Geraldo')
+        self.assertEqual(mozart['detalhe'][0]['numero'], 'OS1')
 
 
 if __name__ == '__main__':

@@ -13,7 +13,7 @@ from app import create_app  # noqa: E402
 from models import db  # noqa: E402
 from models_nutricao import NutClinica, NutMapaRefeicao, NutPaciente  # noqa: E402
 from nutricao_clinico import (  # noqa: E402
-    calcular_avaliacao, listar_evolucoes, listar_totalizacao_direta,
+    calcular_avaliacao, classificar_imc_nrs, listar_evolucoes, listar_totalizacao_direta,
     salvar_avaliacao, salvar_evolucao, salvar_totalizacao_direta,
 )
 
@@ -61,6 +61,7 @@ class NutricaoClinicoTest(unittest.TestCase):
             'circ_braco': 30,
         })
         self.assertEqual(calc['imc'], 24.22)
+        self.assertEqual(calc['imc_nrs']['nivel'], 'ausente')
         self.assertEqual(calc['peso_teorico'], 63.6)
         self.assertEqual(calc['perda_peso'], 12.5)
         self.assertEqual(calc['geb'], 1609.4)
@@ -68,6 +69,16 @@ class NutricaoClinicoTest(unittest.TestCase):
         self.assertEqual(calc['get_kg'], 27.6)
         self.assertEqual(calc['gordura'], 13.7)
         self.assertEqual(calc['cmb'], 26.2)
+
+    def test_classificacao_imc_nrs_2002(self):
+        self.assertIsNone(classificar_imc_nrs(None))
+        self.assertEqual(classificar_imc_nrs(17.9)['nivel'], 'grave')
+        self.assertEqual(classificar_imc_nrs(17.9)['pontos'], 3)
+        self.assertEqual(classificar_imc_nrs(18.5)['nivel'], 'moderado')
+        self.assertEqual(classificar_imc_nrs(20.4)['pontos'], 2)
+        self.assertEqual(classificar_imc_nrs(20.5)['triagem_inicial'], 'nao')
+        calc = calcular_avaliacao({'peso_atual': 50, 'estatura_cm': 170})
+        self.assertEqual(calc['imc_nrs']['nivel'], 'grave')
 
     def test_avaliacao_atualiza_peso_do_paciente(self):
         pac = NutPaciente(nome='Ana', sexo='F', peso_kg=60, altura_cm=160, ativo=True)

@@ -11,7 +11,7 @@
     <form class="mdk-kb-toolbar" method="get" action="{{ url_for('main.conhecimentos') }}">
         <div class="mdk-search" style="flex:1;max-width:420px">
             <i class="fas fa-search"></i>
-            <input type="search" name="q" value="{{ q }}" placeholder="Busque por um conhecimento">
+            <input type="search" name="q" value="{{ q }}" placeholder="Busque por equipamento, patrimônio ou solução">
         </div>
         <label class="mdk-kb-sort">Ordenar por
             <select class="mdk-select" name="ordem" onchange="this.form.submit()">
@@ -21,6 +21,7 @@
             </select>
         </label>
     </form>
+    <p class="mdk-kb-hint">Chamados finalizados pelo técnico, com o que foi resolvido, entram aqui junto com os dados do equipamento.</p>
     <form class="mdk-inline-form" method="POST" action="{{ url_for('main.nova_pasta_conhecimento') }}" style="margin-bottom:0.7rem">
         <input type="text" name="nome" placeholder="Nova pasta" required maxlength="80">
         <button type="submit" class="mdk-btn">Criar pasta</button>
@@ -39,11 +40,20 @@
         <ul class="mdk-kb-list">
             {% for a in g.artigos %}
             <li>
-                <a href="{{ url_for('main.ver_conhecimento', id=a.id) }}">
-                    <i class="fas fa-file-alt"></i>
-                    <span>{{ a.titulo }}</span>
-                </a>
-                {% if a.tags %}<small>{{ a.tags }}</small>{% endif %}
+                <div class="mdk-kb-item">
+                    <a href="{{ url_for('main.ver_conhecimento', id=a.id) }}">
+                        <i class="fas fa-file-alt"></i>
+                        <span>{{ a.titulo }}</span>
+                    </a>
+                    {% if a.equipamento_rotulo %}
+                    <small>{{ a.equipamento_rotulo }}</small>
+                    {% elif a.tags %}
+                    <small>{{ a.tags }}</small>
+                    {% endif %}
+                </div>
+                <form method="post" action="{{ url_for('main.excluir_conhecimento', id=a.id) }}" onsubmit="return confirm('Excluir este conhecimento?');">
+                    <button type="submit" class="mdk-kb-del" title="Excluir">Excluir</button>
+                </form>
             </li>
             {% endfor %}
         </ul>

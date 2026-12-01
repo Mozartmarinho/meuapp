@@ -260,6 +260,13 @@ def _por_mantenedor(filtrados):
                 'total': qtd,
             })
         tipos.sort(key=lambda linha: (-linha['total'], linha['tipo']))
+        grupo_ord = sorted(
+            grupo,
+            key=lambda item: item.get('criacao') or datetime.min,
+            reverse=True,
+        )
+        detalhe = [_detalhe(item) for item in grupo_ord[:LIMITE_DETALHE]]
+        ocultos = max(0, len(grupo) - LIMITE_DETALHE)
         tempos.append({
             'nome': nome,
             'mediana_resposta': round(med_resp, 2) if med_resp is not None else None,
@@ -267,6 +274,8 @@ def _por_mantenedor(filtrados):
             'mediana_resposta_txt': _txt_horas(med_resp),
             'mediana_conclusao_txt': _txt_horas(med_conc),
             'total': len(grupo),
+            'detalhe': detalhe,
+            'ocultos': ocultos,
         })
         execucao.append({
             'nome': nome,
@@ -274,6 +283,8 @@ def _por_mantenedor(filtrados):
             'indice': _pct(fechados, len(grupo)),
             'total': len(grupo),
             'tipos': tipos,
+            'detalhe': detalhe,
+            'ocultos': ocultos,
         })
     tempos.sort(key=lambda linha: (-linha['total'], linha['nome']))
     execucao.sort(key=lambda linha: (-linha['total'], linha['nome']))

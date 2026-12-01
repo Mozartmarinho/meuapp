@@ -549,6 +549,8 @@ class ChamadoConfig(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     encaminhar_ativo = db.Column(db.Boolean, default=False, nullable=False)
+    # Uma vez gravado, soluções antigas já foram copiadas e exclusões permanecem.
+    conhecimentos_importados = db.Column(db.Boolean, default=False, nullable=False)
 
 
 class PermissaoMenu(db.Model):
@@ -1009,6 +1011,10 @@ class ChamadoConhecimento(db.Model):
     arquivo_nome = db.Column(db.String(200))
     usuario_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=False)
     data_criacao = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    # Preenchido quando o técnico finaliza o chamado com o que foi resolvido.
+    chamado_id = db.Column(db.Integer, index=True)
+    equipamento_id = db.Column(db.Integer, index=True)
+    equipamento_rotulo = db.Column(db.String(200))
     usuario = db.relationship('Usuario', foreign_keys=[usuario_id])
 
 

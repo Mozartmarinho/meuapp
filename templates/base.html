@@ -11,7 +11,7 @@
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/style.css') }}?v=menu31" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/searchable-select.css') }}?v=1" rel="stylesheet">
-    <link href="{{ url_for('static', filename='css/chamados-mdk.css') }}?v=mdk12" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/chamados-mdk.css') }}?v=mdk13" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/loading-overlay.css') }}?v=1" rel="stylesheet">
 </head>
 <body data-sidebar-collapse="sg-chamados-sidebar-collapsed">
@@ -135,14 +135,6 @@
                 </a>
             </li>
             {% endif %}
-            {% if usuario_atual and usuario_atual.tem_menu('chamados', 'recursos') %}
-            <li>
-                <a href="{{ url_for('main.dashboard', _anchor='recursos') }}" title="Recursos">
-                    <i class="fas fa-headset menu-icon"></i>
-                    <span class="menu-label">Recursos</span>
-                </a>
-            </li>
-            {% endif %}
             {% if usuario_atual and usuario_atual.tem_menu('chamados', 'relatorios') %}
             <li>
                 <a href="{{ url_for('main.relatorios') }}" class="{% if request.endpoint in ('main.relatorios', 'main.relatorio_gestao', 'main.relatorio_item') %}active{% endif %}" title="Relatórios">
@@ -161,7 +153,7 @@
             {% endif %}
             {% if usuario_atual and usuario_atual.tem_menu('chamados', 'conhecimentos') %}
             <li>
-                <a href="{{ url_for('main.conhecimentos') }}" class="{% if request.endpoint in ('main.conhecimentos', 'main.novo_conhecimento', 'main.ver_conhecimento', 'main.nova_pasta_conhecimento') %}active{% endif %}" title="Conhecimentos">
+                <a href="{{ url_for('main.conhecimentos') }}" class="{% if request.endpoint in ('main.conhecimentos', 'main.novo_conhecimento', 'main.ver_conhecimento', 'main.nova_pasta_conhecimento', 'main.excluir_conhecimento') %}active{% endif %}" title="Conhecimentos">
                     <i class="fas fa-book menu-icon"></i>
                     <span class="menu-label">Conhecimentos</span>
                 </a>

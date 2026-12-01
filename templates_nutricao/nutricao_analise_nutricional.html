@@ -61,6 +61,10 @@
         </select>
       </div>
     </div>
+    <div class="imc-nrs" id="imcNrs" hidden>
+      <strong>IMC na Triagem de Risco Nutricional (NRS 2002):</strong>
+      <span id="imcNrsTexto"></span>
+    </div>
 
     <h2 class="clin-sec">Dieta do mapa</h2>
     <div class="clin-grid">
@@ -132,6 +136,10 @@
 .clin-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:0.7rem 0.8rem; }
 .clin-grid .form-group { margin-bottom:0; }
 .clin-nota { color:#64748b; font-size:0.85rem; margin:0.35rem 0 0; }
+.imc-nrs { margin:0.7rem 0 0; padding:0.55rem 0.75rem; border-radius:6px; border-left:4px solid #94a3b8; background:#f1f5f9; font-size:0.88rem; }
+.imc-nrs.nivel-ausente { border-left-color:#16a34a; background:#f0fdf4; }
+.imc-nrs.nivel-moderado { border-left-color:#d97706; background:#fffbeb; }
+.imc-nrs.nivel-grave { border-left-color:#dc2626; background:#fef2f2; }
 .clin-acoes { display:flex; flex-wrap:wrap; gap:0.5rem; margin-top:1rem; }
 @media print { .clin-acoes, .clin-topo, .sidebar, .projeto-versao-bar { display:none !important; } }
 </style>
@@ -154,6 +162,13 @@ function pintar(calc, macros){
     const el = document.getElementById(id);
     if (el) el.value = calc && calc[id] != null ? calc[id] : '';
   });
+  const nrs = calc && calc.imc_nrs;
+  const caixa = document.getElementById('imcNrs');
+  if (caixa){
+    caixa.hidden = !nrs;
+    caixa.className = 'imc-nrs' + (nrs ? ' nivel-' + nrs.nivel : '');
+    document.getElementById('imcNrsTexto').textContent = nrs ? nrs.texto : '';
+  }
   const fonte = document.getElementById('macroFonte');
   if (macros){
     document.getElementById('macro_vet').value = macros.vet ?? '';

@@ -241,6 +241,63 @@
         drawer.classList.add('is-open');
     }
 
+    function abrirMantenedor(lista, idx, modo) {
+        var linha = (lista || [])[idx];
+        if (!linha || !drawer || !linha.total) return;
+        var itens = linha.detalhe || [];
+        var extra = linha.ocultos ? ' Mais ' + linha.ocultos + ' chamado(s) fora desta lista.' : '';
+        if (modo === 'prazo') {
+            itens = itens.filter(function (item) { return item.prazo === 'Sim' || item.prazo === 'Não'; });
+            titulo.textContent = linha.nome;
+            sub.textContent = (linha.pct_prazo == null ? 'Nenhum chamado entrou no prazo da solução.' : linha.pct_prazo + '% no prazo da solução.') + extra;
+        } else if (modo === 'indice') {
+            titulo.textContent = linha.nome;
+            sub.textContent = (linha.indice == null ? '—' : linha.indice + '%') + ' de execução · ' + linha.total + ' chamado(s) do período.' + extra;
+        } else {
+            titulo.textContent = linha.nome;
+            sub.textContent = linha.total + (linha.total === 1 ? ' atendimento no período.' : ' atendimentos no período.') + extra;
+        }
+        corpo.textContent = '';
+        if (!itens.length) {
+            var vazio = document.createElement('tr');
+            var td = document.createElement('td');
+            td.colSpan = 7;
+            td.textContent = 'Nenhum atendimento neste recorte.';
+            vazio.appendChild(td);
+            corpo.appendChild(vazio);
+        }
+        itens.forEach(function (item) {
+            var tr = document.createElement('tr');
+            var tdNum = document.createElement('td');
+            var link = document.createElement('a');
+            link.href = item.url || '#';
+            link.textContent = item.numero || '—';
+            tdNum.appendChild(link);
+            tr.appendChild(tdNum);
+            tr.appendChild(celula(item.status));
+            tr.appendChild(celula(item.mantenedor));
+            tr.appendChild(celula(item.servico));
+            tr.appendChild(celula(item.abertura));
+            tr.appendChild(celula(item.conclusao));
+            tr.appendChild(celula(item.prazo));
+            corpo.appendChild(tr);
+        });
+        drawer.hidden = false;
+        drawer.classList.add('is-open');
+    }
+
+    function aoClicarBarra(evt, lista, modoDaBarra) {
+        var hits = this.getElementsAtEventForMode(evt, 'nearest', { intersect: true }, false);
+        if (!hits.length) return;
+        var modo = typeof modoDaBarra === 'function' ? modoDaBarra(hits[0]) : modoDaBarra;
+        abrirMantenedor(lista, hits[0].index, modo);
+    }
+
+    function cursorBarra(evt, elements) {
+        var alvo = (evt.native && evt.native.target) || evt.target;
+        if (alvo && alvo.style) alvo.style.cursor = elements.length ? 'pointer' : 'default';
+    }
+
     function corPizza(i) {
         return 'hsl(' + Math.round((i * 137.508) % 360) + ' 62% 42%)';
     }
@@ -330,6 +387,8 @@
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                onClick: function (evt, _els, chart) { aoClicarBarra.call(chart, evt, tempos, 'total'); },
+                onHover: cursorBarra,
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
                     legend: {
@@ -452,6 +511,12 @@
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                onClick: function (evt, _els, chart) {
+                    aoClicarBarra.call(chart, evt, execucao, function (hit) {
+                        return hit.datasetIndex === 0 ? 'prazo' : 'indice';
+                    });
+                },
+                onHover: cursorBarra,
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
                     legend: {

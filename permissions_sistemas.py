@@ -2,7 +2,7 @@ from password_utils import generate_password_hash
 
 MASTER_EMAIL = 'informatica@saogeraldoservice.com.br'
 MASTER_SENHA = '230407'
-MASTER_NOME = 'Informática São Geraldo'
+MASTER_NOME = 'Mozart Marinho Monico'
 
 SISTEMAS = {
     'chamados': {
@@ -268,7 +268,9 @@ def garantir_acesso_master():
         db.session.add(usuario)
         db.session.flush()
     else:
-        usuario.nome = MASTER_NOME
+        # Nome editável no cadastro: não recolocar o padrão a cada subida.
+        if not (usuario.nome or '').strip():
+            usuario.nome = MASTER_NOME
         usuario.ativo = True
         usuario.is_master = True
         usuario.tipo = 'admin'

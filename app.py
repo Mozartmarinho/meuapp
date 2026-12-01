@@ -413,6 +413,27 @@ def ensure_chamados_schema():
                     "ALTER TABLE chamado_fotos ADD COLUMN tipo VARCHAR(20) NULL DEFAULT 'conserto'"
                 ))
                 db.session.commit()
+        if 'chamado_conhecimentos' in tables:
+            kcols = {c['name'] for c in insp.get_columns('chamado_conhecimentos')}
+            extras_conh = {
+                'chamado_id': 'INT NULL',
+                'equipamento_id': 'INT NULL',
+                'equipamento_rotulo': 'VARCHAR(200) NULL',
+            }
+            for col, ddl in extras_conh.items():
+                if col not in kcols:
+                    db.session.execute(text(
+                        f'ALTER TABLE chamado_conhecimentos ADD COLUMN {col} {ddl}'
+                    ))
+                    db.session.commit()
+            try:
+                db.session.execute(text(
+                    'CREATE INDEX ix_chamado_conhecimentos_chamado_id '
+                    'ON chamado_conhecimentos (chamado_id)'
+                ))
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
         if 'usuarios' not in tables:
             return
         insp = inspect(db.engine)
@@ -830,6 +851,15 @@ def ensure_tecnicos_schema():
             ChamadoConfig.__table__.create(db.engine, checkfirst=True)
         insp = inspect(db.engine)
         tables = set(insp.get_table_names())
+        if 'chamado_config' in tables:
+            cfg_cols = {c['name'] for c in insp.get_columns('chamado_config')}
+            if 'conhecimentos_importados' not in cfg_cols:
+                db.session.execute(text(
+                    'ALTER TABLE chamado_config ADD COLUMN conhecimentos_importados '
+                    'BOOLEAN NOT NULL DEFAULT 0'
+                ))
+                db.session.commit()
+        tables = set(insp.get_table_names())
         if 'chamado_tecnicos' in tables:
             tec_cols = {c['name'] for c in insp.get_columns('chamado_tecnicos')}
             if 'usuario_id' not in tec_cols:
@@ -878,6 +908,12 @@ def ensure_tecnicos_schema():
     except Exception as exc:
         db.session.rollback()
         print(f'Aviso ao ajustar schema de técnicos: {exc}')
+    try:
+        from routes import importar_solucoes_finalizadas
+        importar_solucoes_finalizadas()
+    except Exception as exc:
+        db.session.rollback()
+        print(f'Aviso ao importar soluções para conhecimentos: {exc}')
 
 
 def ensure_cameras_schema():

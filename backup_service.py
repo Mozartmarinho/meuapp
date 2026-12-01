@@ -1,7 +1,10 @@
 """Backup geral do banco: compactação máxima, e-mail diário e restauração."""
 from __future__ import annotations
 
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Windows não tem fcntl; o cadeado fica só na thread.
+    fcntl = None
 import gzip
 import io
 import logging
@@ -185,7 +188,7 @@ def restaurar_upload(arquivo, confirmacao: str) -> dict:
 
     fd, tmp_name = tempfile.mkstemp(prefix='meuapp-restore-', suffix='.sql')
     os.close(fd)
-    os.chmod(tmp_name, 0o600)
+    _restringir_arquivo(tmp_name)
     tmp = Path(tmp_name)
     try:
         try:
@@ -256,7 +259,8 @@ def _scheduler_supervise(app) -> None:
             BACKUP_DIR.mkdir(parents=True, exist_ok=True)
             fh = open(BACKUP_DIR / 'scheduler.lock', 'a+')
             try:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if fcntl is not None:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 fh.close()
                 time.sleep(30)
@@ -468,7 +472,7 @@ def _stream_mysqldump(escrever) -> None:
 def _mysqldump_cmd(cnf: str) -> list:
     cmd = [
         _binario('mysqldump'),
-        f'--defaults-extra-file={cnf}',
+        _opcao_defaults_mysql(cnf),
         '--single-transaction',
         '--quick',
         '--hex-blob',
@@ -544,7 +548,7 @@ def _aplicar_mysql(path: Path) -> None:
     try:
         cmd = [
             _binario('mysql'),
-            f'--defaults-extra-file={cnf}',
+            _opcao_defaults_mysql(cnf),
             '--default-character-set=utf8mb4',
             '--binary-mode',
             MYSQL_DATABASE,
@@ -635,9 +639,26 @@ def _tipo_compactacao(data: bytes, filename: str) -> str:
     return 'sql'
 
 
+def _restringir_arquivo(path: str, fd: int | None = None) -> None:
+    """Deixa o arquivo só para o usuário. os.fchmod existe no Linux e não no Windows."""
+    fchmod = getattr(os, 'fchmod', None)
+    if fd is not None and callable(fchmod):
+        fchmod(fd, 0o600)
+        return
+    os.chmod(path, 0o600)
+
+
+def _opcao_defaults_mysql(path: str) -> str:
+    """No Windows a barra invertida é escape em --defaults-extra-file."""
+    caminho = str(path).replace('\\', '/')
+    if ' ' in caminho:
+        return f'--defaults-extra-file="{caminho}"'
+    return f'--defaults-extra-file={caminho}'
+
+
 def _cnf_temporario() -> str:
     fd, path = tempfile.mkstemp(prefix='meuapp-mysql-', suffix='.cnf')
-    os.fchmod(fd, 0o600)
+    _restringir_arquivo(path, fd)
     with os.fdopen(fd, 'w', encoding='utf-8') as fh:
         fh.write('[client]\n')
         fh.write(f'host={_cnf_valor(MYSQL_HOST)}\n')
@@ -654,9 +675,40 @@ def _cnf_valor(valor) -> str:
 
 def _binario(nome: str) -> str:
     path = shutil.which(nome)
-    if not path:
-        raise RuntimeError(f'O programa {nome} não está instalado no servidor.')
-    return path
+    if path:
+        return path
+    if os.name == 'nt':
+        encontrado = _binario_windows(nome)
+        if encontrado:
+            return encontrado
+    raise RuntimeError(f'O programa {nome} não está instalado neste computador.')
+
+
+def _binario_windows(nome: str) -> str | None:
+    """O serviço MySQL no Windows não coloca mysql.exe no PATH."""
+    exe = nome if nome.lower().endswith('.exe') else f'{nome}.exe'
+    candidatos: list[Path] = []
+    mysql_home = os.environ.get('MYSQL_HOME', '').strip()
+    if mysql_home:
+        base = Path(mysql_home)
+        candidatos.append(base / 'bin' / exe)
+        candidatos.append(base / exe)
+    for raiz in (
+        Path(r'C:\Program Files\MySQL'),
+        Path(r'C:\Program Files\MariaDB'),
+        Path(r'C:\Program Files (x86)\MySQL'),
+        Path(r'C:\xampp\mysql\bin'),
+    ):
+        if not raiz.is_dir():
+            continue
+        if raiz.name.lower() == 'bin':
+            candidatos.append(raiz / exe)
+            continue
+        candidatos.extend(raiz.glob(f'*/bin/{exe}'))
+    for caminho in candidatos:
+        if caminho.is_file():
+            return str(caminho)
+    return None
 
 
 def _nome_banco() -> str:
@@ -775,10 +827,12 @@ def _operacao():
     fh = open(BACKUP_DIR / 'operacao.lock', 'a+')
     with _thread_lock:
         try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
             yield
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
             fh.close()
 
 

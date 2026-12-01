@@ -656,11 +656,17 @@ button.mdk-hbar:hover, button.mdk-hbar:focus-visible { background: #f4fbf9; outl
 .mdk-kb-folder p { font-size: 0.76rem; color: #8a97a6; margin: 0.35rem 0 0.6rem; }
 .mdk-kb-folder-h { display: flex; align-items: center; gap: 0.45rem; color: #2c3e50; }
 .mdk-kb-folder-h i { color: #1ABC9C; }
+.mdk-kb-hint { font-size: 0.78rem; color: #5b6b7c; margin: 0 0 0.7rem; }
 .mdk-kb-list { list-style: none; margin: 0; padding: 0; }
-.mdk-kb-list li { border-top: 1px solid #eef1f4; padding: 0.45rem 0; }
+.mdk-kb-list li { border-top: 1px solid #eef1f4; padding: 0.45rem 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 0.6rem; }
+.mdk-kb-item { min-width: 0; flex: 1; }
 .mdk-kb-list a { display: flex; gap: 0.45rem; align-items: center; color: #2c3e50; text-decoration: none; font-weight: 600; }
 .mdk-kb-list a i { color: #1ABC9C; }
 .mdk-kb-list small { display: block; color: #8a97a6; font-size: 0.68rem; margin-left: 1.3rem; }
+.mdk-kb-del { border: 0; background: none; color: #c0392b; cursor: pointer; font-size: 0.75rem; font-weight: 700; padding: 0.2rem 0.15rem; }
+.mdk-kb-del:hover { text-decoration: underline; }
+.mdk-btn-danger { background: #fff; border-color: #e6b3b3; color: #c0392b; }
+.mdk-btn-danger:hover { background: #fdf2f2; color: #a93226; }
 .mdk-kb-title {
     width: 100%; border: 0; border-bottom: 1px solid #e4e8ec; font-size: 1.2rem;
     padding: 0.4rem 0 0.55rem; font-family: inherit; outline: none; background: transparent;

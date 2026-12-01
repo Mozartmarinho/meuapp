@@ -49,6 +49,40 @@ def _round(valor, casas=1):
     return round(float(valor), casas)
 
 
+def classificar_imc_nrs(imc):
+    """Leitura do IMC pela Triagem de Risco Nutricional (NRS 2002, Kondrup 2003).
+
+    Etapa 1: IMC < 20,5 kg/m² é resposta "sim" e leva à triagem final.
+    Etapa 2 (deterioração do estado nutricional): IMC 18,5 a 20,5 com piora das
+    condições gerais pontua 2 (moderado); IMC < 18,5 com piora pontua 3 (grave).
+    """
+    if imc is None:
+        return None
+    if imc < 18.5:
+        return {
+            'nivel': 'grave',
+            'triagem_inicial': 'sim',
+            'pontos': 3,
+            'texto': 'IMC < 18,5 kg/m²: triagem inicial SIM. Na triagem final, '
+                     'com piora das condições gerais, pontua 3 (grave).',
+        }
+    if imc < 20.5:
+        return {
+            'nivel': 'moderado',
+            'triagem_inicial': 'sim',
+            'pontos': 2,
+            'texto': 'IMC de 18,5 a 20,5 kg/m²: triagem inicial SIM. Na triagem final, '
+                     'com piora das condições gerais, pontua 2 (moderado).',
+        }
+    return {
+        'nivel': 'ausente',
+        'triagem_inicial': 'nao',
+        'pontos': 0,
+        'texto': 'IMC ≥ 20,5 kg/m²: pelo IMC a triagem inicial é NÃO. '
+                 'Confira perda de peso, ingestão e gravidade da doença.',
+    }
+
+
 def calcular_avaliacao(dados):
     """IMC, peso teórico, perda de peso, GEB (Harris-Benedict), GET e pregas."""
     peso = _num(dados.get('peso_atual'))
@@ -95,6 +129,7 @@ def calcular_avaliacao(dados):
 
     return {
         'imc': imc,
+        'imc_nrs': classificar_imc_nrs(imc),
         'peso_teorico': peso_teorico,
         'perda_peso': perda,
         'geb': geb,

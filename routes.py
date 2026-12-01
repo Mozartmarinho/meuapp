@@ -239,6 +239,7 @@ _CHAMADOS_ENDPOINT_MENUS = {
     'main.novo_conhecimento': 'conhecimentos',
     'main.ver_conhecimento': 'conhecimentos',
     'main.nova_pasta_conhecimento': 'conhecimentos',
+    'main.excluir_conhecimento': 'conhecimentos',
     'main.automacoes': 'automacoes',
     'main.whatsapp_mensagem': 'whatsapp_mensagem',
     'main.api_chamados_whatsapp_status': 'whatsapp_mensagem',
@@ -2699,9 +2700,9 @@ def _indicadores_dashboard(chamados, args):
         tipo=args.get('ind_tipo') or '',
         mesa=args.get('ind_mesa') or '',
     )
-    for bloco in ('ranking_unidades', 'ranking_servicos'):
+    for bloco in ('ranking_unidades', 'ranking_servicos', 'tempos', 'execucao'):
         for linha in dados[bloco]:
-            for detalhe in linha['detalhe']:
+            for detalhe in linha.get('detalhe') or []:
                 detalhe['url'] = url_for('main.ver_chamado', id=detalhe['id'])
     return dados
 
@@ -3346,6 +3347,12 @@ def editar_chamado(id):
             if getattr(chamado, 'atribuido_usuario_id', None):
                 aviso_usuario = Usuario.query.get(chamado.atribuido_usuario_id) or user
             aplicar_automacoes(chamado, 'status', user, status_anterior=status_antes)
+            if status_fechado(chamado.status) and not status_fechado(status_antes):
+                registrar_conhecimento_finalizacao(
+                    chamado,
+                    aviso_usuario,
+                    chamado.atendimento_notas,
+                )
 
             db.session.commit()
             if status_fechado(chamado.status) and not status_fechado(status_antes):
@@ -3633,9 +3640,16 @@ def atualizar_status(id):
         if status_fechado(novo_status):
             _marcar_conclusao(chamado)
 
+        user = Usuario.query.get(session.get('user_id'))
+        if status_fechado(chamado.status) and not status_fechado(status_antes):
+            registrar_conhecimento_finalizacao(
+                chamado,
+                user,
+                chamado.atendimento_notas,
+            )
+
         db.session.commit()
         if status_fechado(chamado.status) and not status_fechado(status_antes):
-            user = Usuario.query.get(session.get('user_id'))
             _avisar_finalizacao_ticket(
                 chamado,
                 user,
@@ -3896,6 +3910,12 @@ def atender_chamado(id):
                 atendimento,
                 user,
                 request.form.get('estoque_usos'),
+            )
+        if acao == 'finalizar' and status_fechado(chamado.status):
+            registrar_conhecimento_finalizacao(
+                chamado,
+                aviso_usuario,
+                chamado.atendimento_notas,
             )
         aplicar_automacoes(chamado, 'status', user, status_anterior=status_antes)
         db.session.commit()
@@ -6053,6 +6073,241 @@ def agenda():
     )
 
 
+def _texto_equipamento_chamado(chamado):
+    """Nome, patrimônio e identificação do equipamento ligado ao chamado."""
+    eq = getattr(chamado, 'equipamento_cadastro', None)
+    if eq is None and getattr(chamado, 'equipamento_id', None):
+        eq = Equipamento.query.get(chamado.equipamento_id)
+    nome = patrimonio = marca = modelo = serie = local = ''
+    eq_id = None
+    if eq is not None:
+        eq_id = eq.id
+        nome = (eq.nome_equipamento or '').strip()
+        patrimonio = (eq.patrimonio or '').strip()
+        marca = (eq.marca or '').strip()
+        modelo = (eq.modelo or '').strip()
+        serie = (eq.numero_serie or '').strip()
+        local = (eq.local or eq.localizacao or eq.setor or '').strip()
+    if not nome:
+        nome = (getattr(chamado, 'equipamento', None) or '').strip()
+    if not patrimonio:
+        patrimonio = (getattr(chamado, 'patrimonio', None) or '').strip()
+    if not eq_id:
+        eq_id = getattr(chamado, 'equipamento_id', None)
+    return {
+        'id': eq_id,
+        'nome': nome,
+        'patrimonio': patrimonio,
+        'marca': marca,
+        'modelo': modelo,
+        'serie': serie,
+        'local': local,
+    }
+
+
+def _juntar_limite(partes, limite, sep=', '):
+    out = []
+    for parte in partes:
+        texto = (parte or '').strip()
+        if not texto or texto in out:
+            continue
+        candidato = sep.join(out + [texto]) if out else texto
+        if len(candidato) > limite:
+            break
+        out.append(texto)
+    return sep.join(out)
+
+
+def registrar_conhecimento_finalizacao(chamado, tecnico, o_que_foi_feito):
+    """Leva a solução do chamado finalizado para a base de conhecimentos.
+
+    Cada chamado gera um artigo. Se o técnico finalizar de novo, o mesmo
+    artigo é atualizado. Uma falha aqui não desfaz a finalização.
+    """
+    feito = (o_que_foi_feito or '').strip()
+    if not chamado or not getattr(chamado, 'id', None) or not feito:
+        return None
+    if not status_fechado(getattr(chamado, 'status', None)):
+        return None
+    usuario_id = getattr(tecnico, 'id', None) if tecnico is not None else None
+    usuario_id = (
+        usuario_id
+        or getattr(chamado, 'atendente_id', None)
+        or getattr(chamado, 'tecnico_id', None)
+    )
+    if not usuario_id:
+        return None
+    db.session.flush()
+    try:
+        with db.session.begin_nested():
+            eq = _texto_equipamento_chamado(chamado)
+            numero = (getattr(chamado, 'numero_chamado', None) or '').strip()
+            cliente = ''
+            if getattr(chamado, 'cliente', None):
+                cliente = (chamado.cliente.nome or '').strip()
+            tecnico_nome = (getattr(tecnico, 'nome', None) or '').strip() if tecnico else ''
+            if not tecnico_nome and getattr(chamado, 'atendente', None):
+                tecnico_nome = (chamado.atendente.nome or '').strip()
+            if eq['nome']:
+                base = eq['nome']
+            elif eq['patrimonio']:
+                base = 'Patrimônio %s' % eq['patrimonio']
+            elif numero:
+                base = 'Chamado %s' % numero
+            else:
+                base = 'Solução de chamado'
+            titulo = base
+            if numero and numero not in titulo:
+                titulo = '%s — %s' % (titulo, numero)
+            titulo = titulo[:200]
+            marca_modelo = ' '.join(p for p in (eq['marca'], eq['modelo']) if p)
+            rotulo = ' · '.join(p for p in (
+                eq['nome'],
+                ('Patrimônio %s' % eq['patrimonio']) if eq['patrimonio'] else '',
+                marca_modelo,
+                ('Série %s' % eq['serie']) if eq['serie'] else '',
+            ) if p)[:200]
+            tags = _juntar_limite([
+                eq['nome'],
+                eq['patrimonio'],
+                eq['marca'],
+                eq['modelo'],
+                eq['serie'],
+                cliente,
+                numero,
+            ], 255)
+            problema = (getattr(chamado, 'descricao', None) or '').strip()
+            corpo = (
+                '<p><strong>Equipamento:</strong> %s</p>'
+                '<p><strong>Marca / modelo:</strong> %s</p>'
+                '<p><strong>Patrimônio:</strong> %s</p>'
+                '<p><strong>Número de série:</strong> %s</p>'
+                '<p><strong>Cliente:</strong> %s</p>'
+                '<p><strong>Local:</strong> %s</p>'
+                '<p><strong>Chamado:</strong> %s</p>'
+                '<p><strong>Problema:</strong><br>%s</p>'
+                '<p><strong>O que foi resolvido:</strong><br>%s</p>'
+                '<p><strong>Técnico:</strong> %s</p>'
+            ) % (
+                _html_texto(eq['nome'] or '—'),
+                _html_texto(marca_modelo or '—'),
+                _html_texto(eq['patrimonio'] or '—'),
+                _html_texto(eq['serie'] or '—'),
+                _html_texto(cliente or '—'),
+                _html_texto(eq['local'] or '—'),
+                _html_texto(numero or '—'),
+                _html_texto(problema or '—'),
+                _html_texto(feito),
+                _html_texto(tecnico_nome or '—'),
+            )
+            row = ChamadoConhecimento.query.filter_by(chamado_id=chamado.id).first()
+            if row is None:
+                row = ChamadoConhecimento(
+                    titulo=titulo,
+                    pasta=PASTA_CONHECIMENTO_PADRAO,
+                    tags=tags,
+                    catalogo='Equipamento',
+                    corpo=corpo,
+                    usuario_id=usuario_id,
+                    chamado_id=chamado.id,
+                    equipamento_id=eq['id'],
+                    equipamento_rotulo=rotulo or None,
+                )
+                db.session.add(row)
+            else:
+                row.titulo = titulo
+                row.tags = tags
+                row.corpo = corpo
+                row.equipamento_id = eq['id']
+                row.equipamento_rotulo = rotulo or None
+                if not (row.pasta or '').strip():
+                    row.pasta = PASTA_CONHECIMENTO_PADRAO
+            db.session.flush()
+        return row
+    except Exception as exc:
+        print('Falha ao gravar conhecimento do chamado %s: %s' % (
+            getattr(chamado, 'id', ''), exc,
+        ))
+        return None
+
+
+def importar_solucoes_finalizadas():
+    """Copia, uma única vez, chamados já finalizados para Conhecimentos.
+
+    A marca fica em chamado_config. Excluir um artigo depois não o traz de volta.
+    """
+    from sqlalchemy import inspect
+    from models import ChamadoConfig
+
+    insp = inspect(db.engine)
+    tables = set(insp.get_table_names())
+    if not {'chamados', 'chamado_conhecimentos', 'chamado_config'} <= tables:
+        return 0
+    if 'chamado_id' not in {c['name'] for c in insp.get_columns('chamado_conhecimentos')}:
+        return 0
+    if 'conhecimentos_importados' not in {c['name'] for c in insp.get_columns('chamado_config')}:
+        return 0
+    cfg = ChamadoConfig.query.order_by(ChamadoConfig.id.asc()).first()
+    if cfg is None or cfg.conhecimentos_importados:
+        return 0
+    existentes = {
+        row[0]
+        for row in db.session.query(ChamadoConhecimento.chamado_id).filter(
+            ChamadoConhecimento.chamado_id.isnot(None)
+        ).all()
+    }
+    chamados = (
+        Chamado.query
+        .options(
+            joinedload(Chamado.cliente),
+            joinedload(Chamado.equipamento_cadastro),
+            joinedload(Chamado.atendente),
+            joinedload(Chamado.tecnico),
+        )
+        .filter(Chamado.status.in_(STATUS_FECHADOS))
+        .all()
+    )
+    falhou = False
+    criados = 0
+    for chamado in chamados:
+        if chamado.id in existentes:
+            continue
+        feito = (chamado.atendimento_notas or '').strip()
+        if not feito:
+            ultimo = (
+                ChamadoAtendimento.query
+                .filter_by(chamado_id=chamado.id)
+                .order_by(ChamadoAtendimento.id.desc())
+                .first()
+            )
+            feito = (ultimo.o_que_foi_consertado or '').strip() if ultimo else ''
+        if not feito:
+            continue
+        tecnico = chamado.atendente or chamado.tecnico
+        artigo = registrar_conhecimento_finalizacao(chamado, tecnico, feito)
+        if artigo is None:
+            falhou = True
+            continue
+        existentes.add(chamado.id)
+        criados += 1
+    if not falhou:
+        cfg.conhecimentos_importados = True
+    db.session.commit()
+    return criados
+
+
+def _apagar_arquivo_conhecimento(artigo):
+    rel = (getattr(artigo, 'arquivo', None) or '').replace('\\', '/').lstrip('/')
+    if not rel.startswith('uploads/conhecimentos/'):
+        return
+    path = Path(__file__).resolve().parent / 'static' / rel
+    try:
+        if path.is_file():
+            path.unlink()
+    except OSError:
+        pass
+
+
 _UPLOAD_CONHECIMENTOS = Path(__file__).resolve().parent / 'static' / 'uploads' / 'conhecimentos'
 _CONH_MAX_BYTES = 25 * 1024 * 1024
 _CONH_EXTS = {'.pdf', '.doc', '.docx', '.xls', '.xlsx', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.txt', '.zip'}
@@ -6079,6 +6334,7 @@ def conhecimentos():
             ChamadoConhecimento.titulo.ilike(like),
             ChamadoConhecimento.tags.ilike(like),
             ChamadoConhecimento.corpo.ilike(like),
+            ChamadoConhecimento.equipamento_rotulo.ilike(like),
         ))
     if ordem == 'za':
         query = query.order_by(ChamadoConhecimento.titulo.desc())
@@ -6172,6 +6428,17 @@ def novo_conhecimento():
 def ver_conhecimento(id):
     artigo = ChamadoConhecimento.query.get_or_404(id)
     return render_template('conhecimento_ver.html', artigo=artigo)
+
+
+@main.route('/conhecimentos/<int:id>/excluir', methods=['POST'])
+@login_required
+def excluir_conhecimento(id):
+    artigo = ChamadoConhecimento.query.get_or_404(id)
+    _apagar_arquivo_conhecimento(artigo)
+    db.session.delete(artigo)
+    db.session.commit()
+    flash('Conhecimento excluído.', 'success')
+    return redirect(url_for('main.conhecimentos'))
 
 
 def _nomes_pastas():
