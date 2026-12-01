@@ -21,8 +21,9 @@ from nutricao_clinico import (
     LABORATORIO, REFEICOES_DIRETAS,
     avaliacao_dict, buscar_avaliacao, calcular_avaliacao, contexto_paciente,
     excluir_evolucao, excluir_totalizacao_direta, listar_evolucoes,
-    listar_totalizacao_direta, macros_da_dieta, pacientes_do_mapa,
-    salvar_avaliacao, salvar_evolucao, salvar_totalizacao_direta,
+    listar_totalizacao_direta, macros_da_dieta, mapa_cozinha, pacientes_do_mapa,
+    parametros_analise, salvar_avaliacao, salvar_evolucao, salvar_parametros_analise,
+    salvar_totalizacao_direta,
 )
 from nutricao_tenant import (
     resolve_nutricao_cliente,
@@ -190,6 +191,7 @@ def _chaves_menu_nutricao(path, method):
         ('/nutricao/api/cadastro-uma', None, None),
         ('/nutricao/cadastro-uma', None, None),
         ('/nutricao/api/config-uma', ('configuracoes',), ('configuracoes',)),
+        ('/nutricao/api/config-analise', ('configuracoes', 'analise_nutricional'), ('configuracoes',)),
         ('/nutricao/configuracoes', ('configuracoes',), ('configuracoes',)),
         ('/nutricao/api/estoques', ('estoque', 'cadastro_produtos', 'configuracoes') + uma, ('estoque', 'cadastro_produtos')),
         ('/nutricao/api/unidades', ('estoque', 'cadastro_produtos', 'configuracoes') + uma, ('estoque', 'cadastro_produtos')),
@@ -5056,9 +5058,10 @@ def analise_nutricional():
     opcoes = pacientes_do_mapa(data_ref, 'ambos')
     ctx = contexto_paciente(mapa_id) if mapa_id else None
     aval = None
+    parametros = parametros_analise()
     if ctx:
         row = buscar_avaliacao(ctx.get('paciente_id'), ctx.get('mapa_id'), data_ref)
-        aval = avaliacao_dict(row, ctx) if row else None
+        aval = avaliacao_dict(row, ctx, parametros) if row else None
     return render_template(
         'nutricao_analise_nutricional.html',
         data_padrao=data_ref.isoformat(),
@@ -5066,6 +5069,8 @@ def analise_nutricional():
         ctx=ctx,
         aval=aval,
         laboratorio=LABORATORIO,
+        parametros=parametros,
+        clinicas=_list_clinicas_db(somente_ativas=True),
         **active('analise_nutricional')
     )
 
@@ -5078,11 +5083,55 @@ def api_analise_calcular():
         d.setdefault('sexo', ctx.get('sexo'))
         d.setdefault('idade', ctx.get('idade'))
         d.setdefault('dieta', ctx.get('dieta'))
+    macros = macros_da_dieta(d.get('dieta') or (ctx or {}).get('dieta'), d.get('volume_pct'))
     return jsonify({
         'ok': True,
-        'calculo': calcular_avaliacao(d),
-        'macros': macros_da_dieta(d.get('dieta') or (ctx or {}).get('dieta'), d.get('volume_pct')),
+        'calculo': calcular_avaliacao(d, macros, parametros_analise()),
+        'macros': macros,
     })
+
+
+@nutricao.route('/nutricao/analise-nutricional/relatorio')
+def analise_nutricional_relatorio():
+    """Relatório da avaliação para imprimir e assinar."""
+    seed_nutricao()
+    data_ref, ctx = _ctx_clinico()
+    if not ctx:
+        abort(404)
+    parametros = parametros_analise()
+    row = buscar_avaliacao(ctx.get('paciente_id'), ctx.get('mapa_id'), data_ref)
+    aval = avaliacao_dict(row, ctx, parametros) if row else None
+    return render_template(
+        'nutricao_analise_relatorio_print.html',
+        ctx=ctx,
+        aval=aval,
+        data_ref=data_ref,
+        parametros=parametros,
+        laboratorio=LABORATORIO,
+    )
+
+
+@nutricao.route('/nutricao/analise-nutricional/mapa-cozinha')
+def analise_nutricional_mapa_cozinha():
+    """Mapa simples de dietas por leito para a cozinha."""
+    seed_nutricao()
+    data_ref = _parse_date(request.args.get('data')) or date.today()
+    clinica = (request.args.get('clinica') or '').strip()
+    return render_template(
+        'nutricao_mapa_cozinha_print.html',
+        grupos=mapa_cozinha(data_ref, clinica or None),
+        data_ref=data_ref,
+        clinica=clinica,
+    )
+
+
+@nutricao.route('/nutricao/api/config-analise', methods=['GET', 'PUT'])
+def api_config_analise():
+    seed_nutricao()
+    if request.method == 'GET':
+        return jsonify({'ok': True, 'parametros': parametros_analise()})
+    d = request.get_json(force=True) or {}
+    return jsonify({'ok': True, 'parametros': salvar_parametros_analise(d)})
 
 
 @nutricao.route('/nutricao/api/analise-nutricional', methods=['POST'])

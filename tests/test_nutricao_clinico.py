@@ -96,6 +96,114 @@ class NutricaoClinicoTest(unittest.TestCase):
         self.assertEqual(pac.peso_kg, 58.5)
         self.assertEqual(pac.altura_cm, 161)
 
+    def test_campos_novos_sao_gravados_e_lidos(self):
+        from models_nutricao import NutAvaliacaoNutricional
+        from nutricao_clinico import avaliacao_dict
+        pac = NutPaciente(nome='Bia', sexo='F', ativo=True)
+        db.session.add(pac)
+        db.session.commit()
+        ctx = {'paciente_id': pac.id, 'mapa_id': None, 'dieta': '', 'sexo': 'F', 'idade': 50}
+        row = salvar_avaliacao({
+            'peso_atual': '60', 'estatura_cm': '160', 'temperatura': '38,5',
+            'periodo_perda_meses': '3', 'ptn_g_kg': '1,2', 'edema': True, 'ascite': False,
+            'fator_termico': '',
+        }, date.today(), ctx)
+        self.assertIsInstance(row, NutAvaliacaoNutricional)
+        dados = avaliacao_dict(row, ctx)
+        self.assertEqual(dados['temperatura'], 38.5)
+        self.assertEqual(dados['periodo_perda_meses'], 3)
+        self.assertEqual(dados['ptn_g_kg'], 1.2)
+        self.assertTrue(dados['edema'])
+        self.assertFalse(dados['ascite'])
+        self.assertEqual(dados['calculo']['ptn_g_dia'], 72.0)
+        self.assertTrue(any('edema' in a['texto'] for a in dados['calculo']['alertas']))
+
+    def test_fator_termico_digitado_continua_valendo(self):
+        base = {'peso_atual': 70, 'estatura_cm': 170, 'sexo': 'M', 'idade': 40}
+        sem_temp = calcular_avaliacao(dict(base, fator_termico=1))
+        com_temp_e_fator = calcular_avaliacao(dict(base, fator_termico=1, temperatura=39))
+        self.assertEqual(sem_temp['get'], com_temp_e_fator['get'])
+        so_temp = calcular_avaliacao(dict(base, fator_termico='', temperatura=38))
+        self.assertEqual(so_temp['fator_termico_usado'], 1.13)
+
+    def test_parametros_do_cliente(self):
+        from nutricao_clinico import parametros_analise, salvar_parametros_analise
+        salvar_parametros_analise({'panturrilha_min_cm': 33})
+        self.assertEqual(parametros_analise()['panturrilha_min_cm'], 33)
+        calc = calcular_avaliacao({'circ_panturrilha': 32}, None, parametros_analise())
+        self.assertTrue(any('Panturrilha' in a['texto'] for a in calc['alertas']))
+        salvar_parametros_analise({})
+        self.assertEqual(parametros_analise()['panturrilha_min_cm'], 31)
+
+    def test_impressoes_renderizam(self):
+        from nutricao_clinico import contexto_paciente, mapa_cozinha
+        from flask import render_template
+        pac = NutPaciente(nome='Caio', sexo='M', ativo=True)
+        db.session.add(pac)
+        db.session.flush()
+        linha = NutMapaRefeicao(
+            data_refeicao=date.today(), paciente_id=pac.id, nome='Caio',
+            leito='07', clinica='CTI', dieta='LIQUIDA', idade=72, ativo=True, fl_almoco=True,
+        )
+        db.session.add(linha)
+        db.session.commit()
+        ctx = contexto_paciente(linha.id)
+        salvar_avaliacao({'peso_atual': 70, 'estatura_cm': 170, 'volume_pct': 80}, date.today(), ctx)
+        grupos = mapa_cozinha(date.today())
+        self.assertEqual(grupos[0]['clinica'], 'CTI')
+        self.assertEqual(grupos[0]['linhas'][0]['volume_pct'], 80)
+        self.assertEqual(grupos[0]['linhas'][0]['refeicoes'], 'A')
+        from nutricao_clinico import avaliacao_dict, buscar_avaliacao, parametros_analise, LABORATORIO
+        aval = avaliacao_dict(buscar_avaliacao(pac.id, linha.id, date.today()), ctx)
+        with self.app.test_request_context():
+            html = render_template(
+                'nutricao_analise_relatorio_print.html', ctx=ctx, aval=aval,
+                data_ref=date.today(), parametros=parametros_analise(), laboratorio=LABORATORIO,
+            )
+            self.assertIn('Caio', html)
+            self.assertIn('24,2 kg/m²', html)
+            self.assertIn('Eutrofia (idoso)', html)
+            self.assertIn('Nutricionista responsável', html)
+            cozinha = render_template('nutricao_mapa_cozinha_print.html', grupos=grupos, data_ref=date.today(), clinica='')
+            self.assertIn('LIQUIDA', cozinha)
+            self.assertIn('80%', cozinha)
+
+    def test_rotas_da_analise(self):
+        pac = NutPaciente(nome='Duda', sexo='F', ativo=True)
+        db.session.add(pac)
+        db.session.flush()
+        linha = NutMapaRefeicao(
+            data_refeicao=date.today(), paciente_id=pac.id, nome='Duda',
+            leito='03', clinica='CTI', dieta='DIETA SEM CADASTRO', idade=45, ativo=True,
+        )
+        db.session.add(linha)
+        db.session.commit()
+        client = self.app.test_client()
+        hoje = date.today().isoformat()
+        pagina = client.get(f'/nutricao/analise-nutricional?data={hoje}&mapa_id={linha.id}')
+        self.assertEqual(pagina.status_code, 200, pagina.get_data(as_text=True)[:500])
+        html = pagina.get_data(as_text=True)
+        self.assertIn('id="temperatura"', html)
+        self.assertIn('Parâmetros dos cálculos', html)
+        r = client.post(f'/nutricao/api/analise-nutricional/calcular?mapa_id={linha.id}&data={hoje}', json={
+            'peso_atual': '', 'estatura_cm': '', 'temperatura': '38',
+        })
+        j = r.get_json()
+        self.assertTrue(j['ok'])
+        self.assertIsNone(j['calculo']['imc'])
+        self.assertIsNone(j['macros'])
+        self.assertEqual(j['calculo']['fator_termico_sugerido'], 1.13)
+        rel = client.get(f'/nutricao/analise-nutricional/relatorio?data={hoje}&mapa_id={linha.id}')
+        self.assertEqual(rel.status_code, 200)
+        self.assertIn('Não há avaliação salva', rel.get_data(as_text=True))
+        coz = client.get(f'/nutricao/analise-nutricional/mapa-cozinha?data={hoje}&clinica=CTI')
+        self.assertEqual(coz.status_code, 200)
+        self.assertIn('DIETA SEM CADASTRO', coz.get_data(as_text=True))
+        cfg = client.put('/nutricao/api/config-analise', json={'proteina_g_kg': {'min': 1, 'max': 1.8}})
+        self.assertTrue(cfg.get_json()['ok'])
+        self.assertEqual(cfg.get_json()['parametros']['proteina_g_kg']['max'], 1.8)
+        client.put('/nutricao/api/config-analise', json={})
+
     def test_evolucao_ligada_ao_paciente(self):
         ctx = {'paciente_id': None, 'mapa_id': None, 'dieta': 'ENTERAL', 'clinica': 'CTI', 'leito': '04'}
         pac = NutPaciente(nome='Nathan', sexo='M', ativo=True)

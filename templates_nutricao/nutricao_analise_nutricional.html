@@ -39,19 +39,29 @@
     <input type="hidden" id="dieta" value="{{ ctx.dieta }}">
     <h2 class="clin-sec">Antropometria e necessidades</h2>
     <div class="clin-grid">
+      <div class="form-group clin-marcas">
+        <span class="form-label">Peso pode não ser confiável</span>
+        {% for chave, rotulo in [('edema', 'Edema'), ('ascite', 'Ascite'), ('acamado', 'Acamado')] %}
+        <label><input type="checkbox" id="{{ chave }}" {% if aval and aval[chave] %}checked{% endif %}> {{ rotulo }}</label>
+        {% endfor %}
+      </div>
       <div class="form-group"><label class="form-label">Peso atual (kg)</label><input class="form-control" id="peso_atual" value="{{ aval.peso_atual if aval and aval.peso_atual is not none else (ctx.peso_kg or '') }}"></div>
       <div class="form-group"><label class="form-label">Estatura (cm)</label><input class="form-control" id="estatura_cm" value="{{ aval.estatura_cm if aval and aval.estatura_cm is not none else (ctx.altura_cm or '') }}"></div>
-      <div class="form-group"><label class="form-label">IMC</label><input class="form-control" id="imc" readonly></div>
+      <div class="form-group"><label class="form-label">IMC</label><input class="form-control" id="imc" readonly><small class="clin-class" id="imc_classe"></small></div>
       <div class="form-group"><label class="form-label">Peso teórico</label><input class="form-control" id="peso_teorico" readonly></div>
       <div class="form-group"><label class="form-label">Peso habitual (kg)</label><input class="form-control" id="peso_habitual" value="{{ aval.peso_habitual if aval and aval.peso_habitual is not none else '' }}"></div>
       <div class="form-group"><label class="form-label">Peso calculado (kg)</label><input class="form-control" id="peso_calculado" value="{{ aval.peso_calculado if aval and aval.peso_calculado is not none else '' }}"></div>
       <div class="form-group"><label class="form-label">% perda de peso</label><input class="form-control" id="perda_peso" readonly></div>
+      <div class="form-group"><label class="form-label">Perda em (meses)</label><input class="form-control" id="periodo_perda_meses" value="{{ aval.periodo_perda_meses if aval and aval.periodo_perda_meses is not none else '' }}"></div>
+      <div class="form-group"><label class="form-label">Temperatura (°C)</label><input class="form-control" id="temperatura" value="{{ aval.temperatura if aval and aval.temperatura is not none else '' }}" title="Acima de {{ parametros.fator_termico.temperatura_base }} °C preenche o fator térmico"></div>
       <div class="form-group"><label class="form-label">Fator atividade</label><input class="form-control" id="fator_atividade" value="{{ aval.fator_atividade if aval else 1.2 }}"></div>
       <div class="form-group"><label class="form-label">Fator injúria</label><input class="form-control" id="fator_injuria" value="{{ aval.fator_injuria if aval else 1 }}"></div>
       <div class="form-group"><label class="form-label">Fator térmico</label><input class="form-control" id="fator_termico" value="{{ aval.fator_termico if aval else 1 }}"></div>
       <div class="form-group"><label class="form-label">GEB</label><input class="form-control" id="geb" readonly></div>
       <div class="form-group"><label class="form-label">GET</label><input class="form-control" id="get" readonly></div>
       <div class="form-group"><label class="form-label">GET/kg</label><input class="form-control" id="get_kg" readonly></div>
+      <div class="form-group"><label class="form-label">Proteína (g/kg)</label><input class="form-control" id="ptn_g_kg" value="{{ aval.ptn_g_kg if aval and aval.ptn_g_kg is not none else '' }}"></div>
+      <div class="form-group"><label class="form-label">Proteína (g/dia)</label><input class="form-control" id="ptn_g_dia" readonly></div>
       <div class="form-group"><label class="form-label">ASG</label>
         <select class="form-control" id="asg">
           <option value="">—</option>
@@ -61,6 +71,7 @@
         </select>
       </div>
     </div>
+    <div class="clin-alertas" id="alertas" hidden></div>
     <div class="imc-nrs" id="imcNrs" hidden>
       <strong>IMC na Triagem de Risco Nutricional (NRS 2002):</strong>
       <span id="imcNrsTexto"></span>
@@ -75,6 +86,12 @@
       <div class="form-group"><label class="form-label">Ptn</label><input class="form-control" id="macro_ptn" readonly></div>
     </div>
     <p class="clin-nota" id="macroFonte">Os valores saem da tabela nutricional quando a dieta do mapa tem o mesmo nome do alimento.</p>
+    <table class="clin-macros" id="macroTabela" hidden>
+      <thead><tr><th>Macronutriente</th><th>g</th><th>kcal</th><th>% do VET</th></tr></thead>
+      <tbody id="macroCorpo"></tbody>
+      <tfoot><tr><th>Soma</th><td></td><td id="macroSoma"></td><td id="macroDif"></td></tr></tfoot>
+    </table>
+    <p class="clin-nota" id="vetGet"></p>
 
     <h2 class="clin-sec">Pregas (mm) e circunferências (cm)</h2>
     <div class="clin-grid">
@@ -84,7 +101,7 @@
       <div class="form-group"><label class="form-label">Supra-ilíaca</label><input class="form-control" id="prega_suprailiaca" value="{{ aval.prega_suprailiaca if aval and aval.prega_suprailiaca is not none else '' }}"></div>
       <div class="form-group"><label class="form-label">% gordura</label><input class="form-control" id="gordura" readonly></div>
       <div class="form-group"><label class="form-label">Braço</label><input class="form-control" id="circ_braco" value="{{ aval.circ_braco if aval and aval.circ_braco is not none else '' }}"></div>
-      <div class="form-group"><label class="form-label">Abdômen</label><input class="form-control" id="circ_abdomen" value="{{ aval.circ_abdomen if aval and aval.circ_abdomen is not none else '' }}"></div>
+      <div class="form-group"><label class="form-label">Abdômen</label><input class="form-control" id="circ_abdomen" value="{{ aval.circ_abdomen if aval and aval.circ_abdomen is not none else '' }}"><small class="clin-class" id="abdomen_classe"></small></div>
       <div class="form-group"><label class="form-label">Panturrilha</label><input class="form-control" id="circ_panturrilha" value="{{ aval.circ_panturrilha if aval and aval.circ_panturrilha is not none else '' }}"></div>
       <div class="form-group"><label class="form-label">CMB</label><input class="form-control" id="cmb" readonly></div>
     </div>
@@ -120,12 +137,64 @@
     <div class="clin-acoes">
       <button class="btn btn-primary" type="submit">Salvar</button>
       <button class="btn btn-secondary" type="button" onclick="window.print()">Imprimir</button>
+      <a class="btn btn-secondary" target="_blank" href="{{ url_for('nutricao.analise_nutricional_relatorio', mapa_id=ctx.mapa_id, data=data_padrao) }}" title="Salve antes para o relatório sair com os dados novos">Relatório da avaliação</a>
       <a class="btn btn-ghost" href="{{ url_for('nutricao.evolucao_paciente', mapa_id=ctx.mapa_id, data=data_padrao) }}">Evolução deste paciente</a>
     </div>
   </form>
   {% else %}
   <p class="clin-nota">Escolha a data e um paciente que já esteja no mapa de refeições.</p>
   {% endif %}
+
+  <form class="clin-cozinha" method="get" target="_blank" action="{{ url_for('nutricao.analise_nutricional_mapa_cozinha') }}">
+    <input type="hidden" name="data" value="{{ data_padrao }}">
+    <span class="form-label">Mapa de dietas para a cozinha</span>
+    <select class="form-control" name="clinica">
+      <option value="">Todas as clínicas</option>
+      {% for c in clinicas or [] %}
+      <option value="{{ c.nome }}" {% if ctx and ctx.clinica == c.nome %}selected{% endif %}>{{ c.nome }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-secondary" type="submit">Imprimir mapa</button>
+  </form>
+
+  <details class="clin-param">
+    <summary>Parâmetros dos cálculos (pontos de corte)</summary>
+    <p class="clin-nota">Valem para todas as avaliações deste cliente. Só quem tem acesso às configurações da nutrição consegue salvar.</p>
+    <div class="clin-grid" id="paramGrid">
+      {% set p = parametros %}
+      {% for chave, rotulo, valor in [
+        ('imc.adulto_baixo_peso', 'IMC adulto: baixo peso abaixo de', p.imc.adulto_baixo_peso),
+        ('imc.adulto_sobrepeso', 'IMC adulto: sobrepeso a partir de', p.imc.adulto_sobrepeso),
+        ('imc.adulto_obesidade', 'IMC adulto: obesidade a partir de', p.imc.adulto_obesidade),
+        ('imc.idade_idoso', 'Idoso a partir de (anos)', p.imc.idade_idoso),
+        ('imc.idoso_baixo_peso', 'IMC idoso: baixo peso abaixo de', p.imc.idoso_baixo_peso),
+        ('imc.idoso_excesso', 'IMC idoso: excesso acima de', p.imc.idoso_excesso),
+        ('peso_teorico_imc', 'IMC do peso teórico', p.peso_teorico_imc),
+        ('fator_termico.por_grau', 'Fator térmico por grau (0,10 ou 0,13)', p.fator_termico.por_grau),
+        ('fator_termico.temperatura_base', 'Temperatura base (°C)', p.fator_termico.temperatura_base),
+        ('cmb_fator', 'CMB: fator do tríceps', p.cmb_fator),
+        ('panturrilha_min_cm', 'Panturrilha mínima (cm)', p.panturrilha_min_cm),
+        ('abdomen.M.aumentado', 'Abdômen homem: risco aumentado (cm)', p.abdomen.M.aumentado),
+        ('abdomen.M.alto', 'Abdômen homem: alto risco (cm)', p.abdomen.M.alto),
+        ('abdomen.F.aumentado', 'Abdômen mulher: risco aumentado (cm)', p.abdomen.F.aumentado),
+        ('abdomen.F.alto', 'Abdômen mulher: alto risco (cm)', p.abdomen.F.alto),
+        ('kcal_por_g.hc', 'kcal por g de HC', p.kcal_por_g.hc),
+        ('kcal_por_g.ptn', 'kcal por g de Ptn', p.kcal_por_g.ptn),
+        ('kcal_por_g.lip', 'kcal por g de Lip', p.kcal_por_g.lip),
+        ('proteina_g_kg.min', 'Proteína mínima (g/kg)', p.proteina_g_kg.min),
+        ('proteina_g_kg.max', 'Proteína máxima (g/kg)', p.proteina_g_kg.max),
+      ] %}
+      <div class="form-group"><label class="form-label">{{ rotulo }}</label><input class="form-control param" data-chave="{{ chave }}" value="{{ valor }}"></div>
+      {% endfor %}
+    </div>
+    <h3 class="clin-sec">Perda de peso grave (acima de % no período)</h3>
+    <div class="clin-grid">
+      {% for f in parametros.perda_peso %}
+      <div class="form-group"><label class="form-label">Até {{ f.meses|int }} mês(es): %</label><input class="form-control perda-lim" data-meses="{{ f.meses }}" value="{{ f.limite_pct }}"></div>
+      {% endfor %}
+    </div>
+    <div class="clin-acoes"><button class="btn btn-secondary" type="button" onclick="salvarParametros()">Salvar parâmetros</button></div>
+  </details>
 </div>
 
 <style>
@@ -140,8 +209,27 @@
 .imc-nrs.nivel-ausente { border-left-color:#16a34a; background:#f0fdf4; }
 .imc-nrs.nivel-moderado { border-left-color:#d97706; background:#fffbeb; }
 .imc-nrs.nivel-grave { border-left-color:#dc2626; background:#fef2f2; }
+.clin-class { display:block; font-size:0.78rem; color:#475569; margin-top:0.2rem; min-height:1em; }
+.clin-class.nivel-alerta { color:#b91c1c; font-weight:600; }
+.clin-class.nivel-atencao { color:#b45309; font-weight:600; }
+.clin-class.nivel-ok { color:#15803d; }
+.clin-marcas { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:0.4rem 1rem; align-items:center; }
+.clin-marcas .form-label { margin:0; }
+.clin-marcas label { display:flex; gap:0.3rem; align-items:center; font-size:0.9rem; }
+.clin-alertas { margin:0.7rem 0 0; display:flex; flex-direction:column; gap:0.3rem; }
+.clin-alerta { padding:0.45rem 0.7rem; border-radius:6px; border-left:4px solid #94a3b8; background:#f1f5f9; font-size:0.88rem; }
+.clin-alerta.nivel-alerta { border-left-color:#dc2626; background:#fef2f2; }
+.clin-alerta.nivel-atencao { border-left-color:#d97706; background:#fffbeb; }
+.clin-macros { width:100%; max-width:560px; border-collapse:collapse; margin-top:0.6rem; font-size:0.88rem; }
+.clin-macros th, .clin-macros td { border-bottom:1px solid #e2e8f0; padding:0.3rem 0.5rem; text-align:right; }
+.clin-macros th:first-child { text-align:left; }
+.clin-cozinha { display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center; margin-top:1.2rem; padding-top:0.9rem; border-top:1px solid #e2e8f0; }
+.clin-cozinha .form-label { margin:0; }
+.clin-cozinha select { max-width:260px; }
+.clin-param { margin-top:1rem; }
+.clin-param summary { cursor:pointer; font-weight:600; }
 .clin-acoes { display:flex; flex-wrap:wrap; gap:0.5rem; margin-top:1rem; }
-@media print { .clin-acoes, .clin-topo, .sidebar, .projeto-versao-bar { display:none !important; } }
+@media print { .clin-acoes, .clin-topo, .clin-cozinha, .clin-param, .sidebar, .projeto-versao-bar { display:none !important; } }
 </style>
 
 {% if ctx %}
@@ -149,19 +237,87 @@
 const MAPA_ID = {{ ctx.mapa_id or 'null' }};
 const PACIENTE_ID = {{ ctx.paciente_id or 'null' }};
 const DATA = {{ data_padrao|tojson }};
-const CAMPOS = ['peso_atual','estatura_cm','peso_habitual','peso_calculado','fator_atividade','fator_injuria','fator_termico','asg','freq_cardiaca','freq_respiratoria','pressao_arterial','funcao_intestinal','prega_biceps','prega_triceps','prega_subescapular','prega_suprailiaca','circ_braco','circ_abdomen','circ_panturrilha','hgt','insulina','volume_pct','intercorrencias','observacoes'];
+const CAMPOS = ['peso_atual','estatura_cm','peso_habitual','peso_calculado','periodo_perda_meses','temperatura','fator_atividade','fator_injuria','fator_termico','ptn_g_kg','asg','freq_cardiaca','freq_respiratoria','pressao_arterial','funcao_intestinal','prega_biceps','prega_triceps','prega_subescapular','prega_suprailiaca','circ_braco','circ_abdomen','circ_panturrilha','hgt','insulina','volume_pct','intercorrencias','observacoes'];
+const MARCAS = ['edema','ascite','acamado'];
+const LINK_CADASTRO = {{ (url_for('nutricao.nutricional') if nut_ok('cadastro_nutricional') else '')|tojson }};
+const TRACO = '—';
+let temperaturaMudou = false;
 
+function br(v, casas){
+  if (v == null || v === '' || !isFinite(Number(v))) return TRACO;
+  return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+}
 function coletar(){
   const d = { data: DATA, mapa_id: MAPA_ID, paciente_id: PACIENTE_ID, sexo: document.getElementById('sexo').value, idade: document.getElementById('idade').value, dieta: document.getElementById('dieta').value, laboratoriais: {} };
   CAMPOS.forEach(id => { const el = document.getElementById(id); if (el) d[id] = el.value; });
+  MARCAS.forEach(id => { const el = document.getElementById(id); if (el) d[id] = el.checked; });
   document.querySelectorAll('.lab').forEach(el => { d.laboratoriais[el.dataset.lab] = el.value; });
   return d;
 }
-function pintar(calc, macros){
-  ['imc','peso_teorico','perda_peso','geb','get','get_kg','gordura','cmb'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.value = calc && calc[id] != null ? calc[id] : '';
+function classe(id, info){
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = info ? info.texto : '';
+  el.className = 'clin-class' + (info ? ' nivel-' + info.nivel : '');
+}
+function pintarAlertas(lista){
+  const caixa = document.getElementById('alertas');
+  caixa.textContent = '';
+  (lista || []).forEach(a => {
+    const div = document.createElement('div');
+    div.className = 'clin-alerta nivel-' + a.nivel;
+    div.textContent = a.texto;
+    caixa.appendChild(div);
   });
+  caixa.hidden = !(lista && lista.length);
+}
+function pintarMacros(calc){
+  const tab = document.getElementById('macroTabela');
+  const m = calc && calc.macros_distribuicao;
+  tab.hidden = !m;
+  const corpo = document.getElementById('macroCorpo');
+  corpo.textContent = '';
+  if (m){
+    [['hc','Carboidratos'],['ptn','Proteínas'],['lip','Lipídios']].forEach(([k, rot]) => {
+      const it = m.itens[k] || {};
+      const tr = document.createElement('tr');
+      [rot, br(it.g, 1), br(it.kcal, 1), it.pct_vet == null ? TRACO : br(it.pct_vet, 1) + '%'].forEach(txt => {
+        const td = document.createElement(tr.children.length ? 'td' : 'th');
+        td.textContent = txt;
+        tr.appendChild(td);
+      });
+      corpo.appendChild(tr);
+    });
+    document.getElementById('macroSoma').textContent = br(m.soma_kcal, 1) + ' kcal';
+    document.getElementById('macroDif').textContent = m.diferenca_kcal == null ? '' : 'Soma − VET: ' + br(m.diferenca_kcal, 1) + ' kcal';
+  }
+  const vg = calc && calc.vet_get;
+  const nota = document.getElementById('vetGet');
+  if (vg && Math.abs(vg.kcal) >= 0.5){
+    nota.textContent = 'VET da dieta ' + (vg.kcal > 0 ? 'acima' : 'abaixo') + ' do GET em ' + br(Math.abs(vg.kcal), 0) + ' kcal (' + br(vg.pct, 1) + '%).';
+  } else if (vg){
+    nota.textContent = 'VET da dieta igual ao GET.';
+  } else {
+    nota.textContent = '';
+  }
+}
+function pintar(calc, macros){
+  ['imc','peso_teorico','perda_peso','geb','get','get_kg','gordura','cmb','ptn_g_dia'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = calc && calc[id] != null ? calc[id] : TRACO;
+  });
+  classe('imc_classe', calc && calc.imc_classificacao);
+  classe('abdomen_classe', calc && calc.abdomen_classificacao);
+  pintarAlertas(calc && calc.alertas);
+  pintarMacros(calc);
+  if (temperaturaMudou && calc && calc.fator_termico_sugerido != null){
+    temperaturaMudou = false;
+    const ft = document.getElementById('fator_termico');
+    if (ft.value !== String(calc.fator_termico_sugerido)){
+      ft.value = calc.fator_termico_sugerido;
+      agendar();
+    }
+  }
   const nrs = calc && calc.imc_nrs;
   const caixa = document.getElementById('imcNrs');
   if (caixa){
@@ -177,8 +333,20 @@ function pintar(calc, macros){
     document.getElementById('macro_ptn').value = macros.ptn ?? '';
     if (fonte) fonte.textContent = 'Valores da tabela nutricional: ' + (macros.fonte || '');
   } else {
-    ['macro_vet','macro_hc','macro_lip','macro_ptn'].forEach(id => { document.getElementById(id).value = ''; });
-    if (fonte) fonte.textContent = 'Não há alimento com o mesmo nome da dieta deste paciente.';
+    ['macro_vet','macro_hc','macro_lip','macro_ptn'].forEach(id => { document.getElementById(id).value = TRACO; });
+    if (fonte){
+      const dieta = document.getElementById('dieta').value;
+      fonte.textContent = dieta
+        ? 'A dieta "' + dieta + '" não está no cadastro de alimentos/preparações, então VET e macronutrientes não são calculados. '
+        : 'Este paciente não tem dieta no mapa.';
+      if (dieta && LINK_CADASTRO){
+        const a = document.createElement('a');
+        a.href = LINK_CADASTRO;
+        a.target = '_blank';
+        a.textContent = 'Abrir o cadastro nutricional';
+        fonte.appendChild(a);
+      }
+    }
   }
 }
 let _timer = null;
@@ -188,7 +356,13 @@ async function recalcular(){
   if (j && j.ok) pintar(j.calculo, j.macros);
 }
 function agendar(){ clearTimeout(_timer); _timer = setTimeout(recalcular, 180); }
-document.getElementById('frmAval').addEventListener('input', agendar);
+document.getElementById('frmAval').addEventListener('input', ev => {
+  if (ev.target && ev.target.id === 'temperatura') temperaturaMudou = true;
+  agendar();
+});
+document.getElementById('frmAval').addEventListener('change', ev => {
+  if (ev.target && ev.target.type === 'checkbox') agendar();
+});
 async function salvarAval(ev){
   ev.preventDefault();
   const r = await fetch('/nutricao/api/analise-nutricional', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(coletar()) });
@@ -201,4 +375,24 @@ async function salvarAval(ev){
 recalcular();
 </script>
 {% endif %}
+<script>
+async function salvarParametros(){
+  const d = {};
+  document.querySelectorAll('.param').forEach(el => {
+    const partes = el.dataset.chave.split('.');
+    let alvo = d;
+    partes.slice(0, -1).forEach(p => { alvo[p] = alvo[p] || {}; alvo = alvo[p]; });
+    alvo[partes[partes.length - 1]] = el.value.replace(',', '.');
+  });
+  d.perda_peso = Array.from(document.querySelectorAll('.perda-lim')).map(el => ({
+    meses: Number(el.dataset.meses), limite_pct: el.value.replace(',', '.'),
+  }));
+  const r = await fetch('/nutricao/api/config-analise', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(d) });
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (!r.ok || !j || !j.ok){ showToast((j && (j.error || j.message)) || 'Sem permissão para salvar os parâmetros', 'error'); return; }
+  showToast('Parâmetros salvos', 'success');
+  if (typeof recalcular === 'function') recalcular();
+}
+</script>
 {% endblock %}

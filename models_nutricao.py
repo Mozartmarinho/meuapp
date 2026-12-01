@@ -1279,6 +1279,8 @@ class NutAvaliacaoNutricional(db.Model):
     intercorrencias = db.Column(db.Text)
     observacoes = db.Column(db.Text)
     laboratoriais = db.Column(db.Text)
+    # JSON: temperatura, período da perda, proteína g/kg, edema, ascite, acamado.
+    extras = db.Column(db.Text)
     data_criacao = db.Column(db.DateTime, default=datetime.utcnow)
     data_atualizacao = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     paciente = db.relationship('NutPaciente', lazy='select')
@@ -1467,4 +1469,6 @@ class NutConfigUma(db.Model):
     validades = db.Column(db.Text, default='[]')
     # Desenho da etiqueta por modelo Pimaco: campos, posição e fonte.
     layout_etiquetas = db.Column(db.Text, default='{}')
+    # Pontos de corte da análise nutricional (JSON sobre nutricao_calculos.PARAMETROS_PADRAO).
+    analise_parametros = db.Column(db.Text)
     data_alteracao = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

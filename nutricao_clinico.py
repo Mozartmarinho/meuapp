@@ -2,9 +2,10 @@
 import json
 from datetime import date
 
+import nutricao_calculos as calc
 from models import db
 from models_nutricao import (
-    NutAlimento, NutAvaliacaoNutricional, NutDieta, NutEvolucaoPaciente,
+    NutAlimento, NutAvaliacaoNutricional, NutConfigUma, NutDieta, NutEvolucaoPaciente,
     NutMapaRefeicao, NutPaciente, NutTotalizacaoDireta,
 )
 from nutricao_tenant import apply_cliente_filter, write_cliente_id
@@ -49,6 +50,48 @@ def _round(valor, casas=1):
     return round(float(valor), casas)
 
 
+CAMPOS_EXTRAS = ('temperatura', 'periodo_perda_meses', 'ptn_g_kg')
+MARCADORES_PESO = ('edema', 'ascite', 'acamado')
+
+
+def _json_dict(texto):
+    if isinstance(texto, dict):
+        return texto
+    if not texto:
+        return {}
+    try:
+        data = json.loads(texto)
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def parametros_analise(cliente_id=None):
+    """Pontos de corte do cliente sobre o padrão. Sem configuração, o padrão."""
+    try:
+        from nutricao_service import _config_uma_do_cliente
+        row = _config_uma_do_cliente(cliente_id)
+        bruto = _json_dict(getattr(row, 'analise_parametros', None)) if row else {}
+    except Exception:
+        db.session.rollback()
+        bruto = {}
+    return calc.normalizar_parametros(bruto)
+
+
+def salvar_parametros_analise(payload, cliente_id=None):
+    from nutricao_service import _config_uma_do_cliente
+    if cliente_id is None:
+        cliente_id = write_cliente_id()
+    cfg = calc.normalizar_parametros(payload if isinstance(payload, dict) else {})
+    row = _config_uma_do_cliente(cliente_id)
+    if not row:
+        row = NutConfigUma(cliente_id=cliente_id)
+        db.session.add(row)
+    row.analise_parametros = json.dumps(cfg, ensure_ascii=False)
+    db.session.commit()
+    return cfg
+
+
 def classificar_imc_nrs(imc):
     """Leitura do IMC pela Triagem de Risco Nutricional (NRS 2002, Kondrup 2003).
 
@@ -83,8 +126,13 @@ def classificar_imc_nrs(imc):
     }
 
 
-def calcular_avaliacao(dados):
-    """IMC, peso teórico, perda de peso, GEB (Harris-Benedict), GET e pregas."""
+def calcular_avaliacao(dados, macros=None, parametros=None):
+    """IMC, peso teórico, perda de peso, GEB (Harris-Benedict), GET e pregas.
+
+    Os campos que já existiam mantêm o mesmo cálculo e arredondamento; as
+    classificações e alertas novos vêm de nutricao_calculos.avaliar.
+    """
+    cfg = calc.normalizar_parametros(parametros)
     peso = _num(dados.get('peso_atual'))
     altura = _num(dados.get('estatura_cm'))
     habitual = _num(dados.get('peso_habitual'))
@@ -92,13 +140,14 @@ def calcular_avaliacao(dados):
     idade = _num(dados.get('idade'))
     fat_at = _num(dados.get('fator_atividade')) or 1.2
     fat_inj = _num(dados.get('fator_injuria')) or 1.0
-    fat_term = _num(dados.get('fator_termico')) or 1.0
+    # Fator térmico digitado vale; vazio usa o da temperatura (se informada) ou 1.
+    fat_term = _num(dados.get('fator_termico')) or calc.fator_termico(dados.get('temperatura'), cfg) or 1.0
 
     imc = None
     peso_teorico = None
     if altura and altura > 0:
         metros = altura / 100.0
-        peso_teorico = _round(22.0 * metros * metros, 1)
+        peso_teorico = _round(cfg['peso_teorico_imc'] * metros * metros, 1)
         if peso and peso > 0:
             imc = _round(peso / (metros * metros), 2)
     perda = None
@@ -125,18 +174,41 @@ def calcular_avaliacao(dados):
     circ = _num(dados.get('circ_braco'))
     triceps = _num(dados.get('prega_triceps'))
     if circ is not None and triceps is not None:
-        cmb = _round(circ - (3.1416 * triceps / 10.0), 1)
+        cmb = _round(calc.cmb(circ, triceps, cfg['cmb_fator']), 1)
 
+    extra = calc.avaliar(dict(dados, fator_termico=fat_term), cfg, macros)
+    dist = extra['macros']
+    if dist:
+        dist = {
+            'itens': {
+                k: {'g': _round(v['g'], 1), 'kcal': _round(v['kcal'], 1), 'pct_vet': _round(v['pct_vet'], 1)}
+                for k, v in dist['itens'].items()
+            },
+            'soma_kcal': _round(dist['soma_kcal'], 1),
+            'vet': _round(dist['vet'], 1),
+            'diferenca_kcal': _round(dist['diferenca_kcal'], 1),
+        }
+    vet_get = extra['vet_get']
     return {
         'imc': imc,
         'imc_nrs': classificar_imc_nrs(imc),
+        'imc_classificacao': extra['imc_classificacao'],
         'peso_teorico': peso_teorico,
         'perda_peso': perda,
+        'fator_termico_sugerido': _round(extra['fator_termico_sugerido'], 2),
+        'fator_termico_usado': _round(fat_term, 2),
         'geb': geb,
         'get': get,
         'get_kg': get_kg,
         'gordura': gordura,
         'cmb': cmb,
+        'abdomen_classificacao': extra['abdomen_classificacao'],
+        'ptn_g_kg': extra['ptn_g_kg'],
+        'ptn_g_dia': _round(extra['ptn_g_dia'], 1),
+        'ptn_dieta_g_kg': _round(extra['ptn_dieta_g_kg'], 2),
+        'macros_distribuicao': dist,
+        'vet_get': {'kcal': _round(vet_get['kcal'], 1), 'pct': _round(vet_get['pct'], 1)} if vet_get else None,
+        'alertas': extra['alertas'],
     }
 
 
@@ -269,7 +341,7 @@ def _labs_de(texto):
     return data if isinstance(data, dict) else {}
 
 
-def avaliacao_dict(row, contexto=None):
+def avaliacao_dict(row, contexto=None, parametros=None):
     if not row:
         return None
     dados = {
@@ -303,13 +375,63 @@ def avaliacao_dict(row, contexto=None):
         'observacoes': row.observacoes or '',
         'laboratoriais': _labs_de(row.laboratoriais),
     }
+    extras = _json_dict(getattr(row, 'extras', None))
+    for campo in CAMPOS_EXTRAS:
+        dados[campo] = extras.get(campo)
+    for campo in MARCADORES_PESO:
+        dados[campo] = bool(extras.get(campo))
     if contexto:
         dados['sexo'] = contexto.get('sexo') or ''
         dados['idade'] = contexto.get('idade')
         dados['dieta'] = contexto.get('dieta') or ''
-    dados['calculo'] = calcular_avaliacao(dados)
     dados['macros'] = macros_da_dieta(dados.get('dieta'), dados.get('volume_pct'))
+    dados['calculo'] = calcular_avaliacao(dados, dados['macros'], parametros if parametros is not None else parametros_analise())
     return dados
+
+
+def mapa_cozinha(data_ref, clinica=None):
+    """Linhas do mapa do dia por clínica e leito, com o volume da análise quando houver."""
+    q = apply_cliente_filter(
+        NutMapaRefeicao.query.filter_by(data_refeicao=data_ref, ativo=True),
+        NutMapaRefeicao,
+    )
+    if clinica:
+        q = q.filter(NutMapaRefeicao.clinica == clinica)
+    rows = q.order_by(NutMapaRefeicao.clinica, NutMapaRefeicao.leito, NutMapaRefeicao.nome).all()
+    volumes = {}
+    avals = apply_cliente_filter(
+        NutAvaliacaoNutricional.query.filter_by(data_avaliacao=data_ref),
+        NutAvaliacaoNutricional,
+    ).all()
+    for a in avals:
+        if a.volume_pct is not None:
+            if a.mapa_id:
+                volumes[('m', a.mapa_id)] = a.volume_pct
+            if a.paciente_id:
+                volumes[('p', a.paciente_id)] = a.volume_pct
+    refeicoes = (
+        ('fl_desjejum', 'D'), ('fl_colacao', 'C'), ('fl_almoco', 'A'),
+        ('fl_merenda', 'M'), ('fl_jantar', 'J'), ('fl_ceia', 'Ce'),
+    )
+    grupos = {}
+    for row in rows:
+        if not (row.nome or '').strip():
+            continue
+        volume = volumes.get(('m', row.id))
+        if volume is None and row.paciente_id:
+            volume = volumes.get(('p', row.paciente_id))
+        grupos.setdefault(row.clinica or 'Sem clínica', []).append({
+            'leito': row.leito or '',
+            'nome': row.nome,
+            'dieta': row.dieta or '',
+            'volume_pct': volume,
+            'refeicoes': ' '.join(sigla for campo, sigla in refeicoes if getattr(row, campo, False)),
+            'obs': ' · '.join(p for p in (
+                (row.observacoes or '').strip(), (row.enteral or '').strip(),
+                (row.suplementos or '').strip(),
+            ) if p),
+        })
+    return [{'clinica': nome, 'linhas': linhas} for nome, linhas in grupos.items()]
 
 
 def buscar_avaliacao(paciente_id, mapa_id, data_ref):
@@ -369,6 +491,15 @@ def salvar_avaliacao(dados, data_ref, contexto):
             if valor not in (None, ''):
                 limpo[chave] = str(valor).strip()[:40]
     row.laboratoriais = json.dumps(limpo, ensure_ascii=False)
+    extras = {}
+    for campo in CAMPOS_EXTRAS:
+        valor = _num(dados.get(campo))
+        if valor is not None:
+            extras[campo] = valor
+    for campo in MARCADORES_PESO:
+        if calc.marcado(dados.get(campo)):
+            extras[campo] = True
+    row.extras = json.dumps(extras, ensure_ascii=False)
     if paciente_id and row.data_avaliacao:
         paciente = NutPaciente.query.get(int(paciente_id))
         if paciente:

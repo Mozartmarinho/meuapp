@@ -848,6 +848,10 @@ def _ensure_nutricao_columns(force=False):
         ('nut_uma_itens', 'cobranca', "ALTER TABLE nut_uma_itens ADD COLUMN cobranca VARCHAR(20) DEFAULT ''"),
         ('nut_config_uma', 'layout_etiquetas',
          'ALTER TABLE nut_config_uma ADD COLUMN layout_etiquetas TEXT'),
+        ('nut_config_uma', 'analise_parametros',
+         'ALTER TABLE nut_config_uma ADD COLUMN analise_parametros TEXT'),
+        ('nut_avaliacoes_nutricionais', 'extras',
+         'ALTER TABLE nut_avaliacoes_nutricionais ADD COLUMN extras TEXT'),
     ):
         try:
             insp = inspect(db.engine)
@@ -3325,11 +3329,12 @@ def _garantir_tabela_config_uma():
         if 'nut_config_uma' not in set(insp.get_table_names()):
             return
         cols = {c['name'] for c in insp.get_columns('nut_config_uma')}
-        if 'layout_etiquetas' not in cols:
-            db.session.execute(text(
-                'ALTER TABLE nut_config_uma ADD COLUMN layout_etiquetas TEXT'
-            ))
-            db.session.commit()
+        for col in ('layout_etiquetas', 'analise_parametros'):
+            if col not in cols:
+                db.session.execute(text(
+                    f'ALTER TABLE nut_config_uma ADD COLUMN {col} TEXT'
+                ))
+                db.session.commit()
     except Exception:
         db.session.rollback()
 

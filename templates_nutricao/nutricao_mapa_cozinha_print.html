@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Mapa de dietas — {{ data_ref.strftime('%d/%m/%Y') }}</title>
+  <style>
+    @page { margin: 10mm; size: A4 portrait; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #000; margin: 0; padding: 10px 12px 20px; font-size: 12px; }
+    h1 { font-size: 15px; text-align: center; margin: 0 0 2px; text-transform: uppercase; }
+    .sub { text-align: center; margin-bottom: 10px; }
+    h2 { font-size: 13px; margin: 12px 0 4px; }
+    table { width: 100%; border-collapse: collapse; page-break-inside: auto; }
+    tr { page-break-inside: avoid; }
+    th, td { border: 1px solid #555; padding: 4px 6px; text-align: left; vertical-align: top; }
+    th { background: #e5e5e5; }
+    td.leito { width: 60px; font-weight: 700; }
+    td.vol { width: 60px; text-align: right; }
+    td.ref { width: 90px; }
+    .acoes { margin-bottom: 10px; }
+    @media print { .acoes { display: none; } }
+  </style>
+</head>
+<body>
+<div class="acoes"><button onclick="window.print()">Imprimir</button></div>
+<h1>Mapa de dietas por leito</h1>
+<div class="sub">{{ data_ref.strftime('%d/%m/%Y') }}{% if clinica %} · {{ clinica }}{% endif %}</div>
+{% for g in grupos %}
+<h2>{{ g.clinica }} ({{ g.linhas|length }})</h2>
+<table>
+  <tr><th>Leito</th><th>Paciente</th><th>Dieta</th><th>Volume</th><th>Refeições</th><th>Observações</th></tr>
+  {% for l in g.linhas %}
+  <tr>
+    <td class="leito">{{ l.leito or '—' }}</td>
+    <td>{{ l.nome }}</td>
+    <td><strong>{{ l.dieta or '—' }}</strong></td>
+    <td class="vol">{% if l.volume_pct is not none %}{{ ('%.0f'|format(l.volume_pct)) }}%{% else %}—{% endif %}</td>
+    <td class="ref">{{ l.refeicoes or '—' }}</td>
+    <td>{{ l.obs }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>Não há pacientes no mapa desta data.</p>
+{% endfor %}
+<p style="margin-top:10px;font-size:10px;">D desjejum · C colação · A almoço · M merenda · J jantar · Ce ceia</p>
+</body>
+</html>
