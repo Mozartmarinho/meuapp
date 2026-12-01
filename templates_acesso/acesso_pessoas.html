@@ -206,6 +206,16 @@
             <label>Documento
               <input name="documento" id="f_documento" placeholder="CPF / RG">
             </label>
+            <label>Data de nascimento
+              <input type="date" name="data_nascimento" id="f_data_nascimento">
+            </label>
+            <label>Sexo
+              <select name="sexo" id="f_sexo">
+                <option value="">—</option>
+                <option value="M">Masculino</option>
+                <option value="F">Feminino</option>
+              </select>
+            </label>
             <label>Observação
               <input name="observacao" id="f_observacao">
             </label>
@@ -699,6 +709,8 @@ function fillForm(p) {
   document.getElementById('f_nome').value = p.nome || '';
   document.getElementById('f_documento').value = p.documento || '';
   document.getElementById('f_observacao').value = p.observacao || '';
+  document.getElementById('f_data_nascimento').value = p.data_nascimento || '';
+  document.getElementById('f_sexo').value = p.sexo || '';
   document.getElementById('f_foto').value = p.foto || '';
   setFotoPreview(p.foto || '');
   document.getElementById('f_cartao').value = p.cartao || '';

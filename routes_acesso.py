@@ -648,6 +648,14 @@ def ensure_acesso_schema():
             'tipo_cartao': "VARCHAR(20) NULL DEFAULT 'wiegand'",
             'token': 'VARCHAR(100) NULL',
             'equipamentos_ids': 'VARCHAR(255) NULL',
+            # Campos novos do Sollus Access (users)
+            'data_nascimento': 'DATE NULL',
+            'sexo': 'CHAR(1) NULL',
+            'funcao_id': 'INT NULL',
+            'contrato_id': 'INT NULL',
+            'aprovacao_pendente': 'TINYINT(1) NOT NULL DEFAULT 0',
+            'motivo_rejeicao': 'VARCHAR(255) NULL',
+            'link_foto_status': 'VARCHAR(12) NULL',
         }
         for name, ddl in specs.items():
             if name not in cols:
@@ -1140,6 +1148,11 @@ def _apply_pessoa_fields(pessoa, data):
         pessoa.data_final = _parse_date(data.get('data_final'))
     if 'hora_final' in data:
         pessoa.hora_final = _parse_time(data.get('hora_final'))
+    if 'data_nascimento' in data:
+        pessoa.data_nascimento = _parse_date(data.get('data_nascimento'))
+    if 'sexo' in data:
+        sexo = (str(data.get('sexo') or '').strip().upper()[:1]) or None
+        pessoa.sexo = sexo if sexo in ('M', 'F') else None
 
     if 'status' in data and data.get('status') is not None and data.get('status') != '':
         raw = str(data.get('status')).strip()

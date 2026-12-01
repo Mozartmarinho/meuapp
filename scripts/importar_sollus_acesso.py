@@ -9,7 +9,9 @@ Uso:
   .venv\\Scripts\\python.exe scripts/importar_sollus_acesso.py --replace-eventos
 
 Observações:
-  - Fonte preferida ao vivo: MariaDB portátil em C:\\Sollus\\Sollus Access (DB sollusaccess).
+  - Fonte preferida ao vivo: MariaDB 11.8 em D:\\MariaDB 11.8 (DB sollusaccess), subido na
+    porta 3307 sobre uma cópia da pasta data; fotos em D:\\Sollus Access\\fotos.
+  - Legado: MariaDB portátil em C:\\Sollus\\Sollus Access.
   - Dump recente: C:\\Sollus\\sollusaccess_live_*.sql (ou legado 13052026.sql).
   - Visitantes no Sollus atual ficam em `users` (tipo_pessoa/classificacao), não em tabela `visitantes`.
   - Se já existirem poucos eventos (<1000, tipicamente seed), eles são substituídos.
@@ -34,6 +36,9 @@ DEFAULT_DUMP = Path(r'C:\Sollus\sollusaccess_live_20260811.sql')
 LEGACY_DUMP = Path(r'C:\Sollus\13052026.sql')
 PHOTO_DIRS = [
     ROOT / 'static' / 'acesso_fotos',
+    # Instalação atual do Sollus Access (cópia da RECEPCAO, 01/12/2026).
+    Path(r'D:\Sollus Access\fotos'),
+    Path(r'D:\Sollus Access\uploads'),
     Path(r'C:\Sollus\uploads'),
     Path(r'C:\Sollus\static\uploads'),
 ]
@@ -223,6 +228,15 @@ def _parse_date(val) -> date | None:
     try:
         return datetime.strptime(s, '%Y-%m-%d').date()
     except ValueError:
+        return None
+
+
+def _int_or_none(val) -> int | None:
+    if val in (None, ''):
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
         return None
 
 
@@ -694,6 +708,15 @@ def importar(
             pessoa.hora_inicial = _parse_time(d.get('hora_inicial'))
             pessoa.data_final = _parse_date(d.get('data_final'))
             pessoa.hora_final = _parse_time(d.get('hora_final'))
+            # Campos novos do Sollus (só existem no schema atual; ausentes = None).
+            pessoa.data_nascimento = _parse_date(d.get('data_nascimento'))
+            sexo = (str(d.get('sexo') or '').strip().upper()[:1]) or None
+            pessoa.sexo = sexo if sexo in ('M', 'F') else None
+            pessoa.funcao_id = _int_or_none(d.get('funcao_id'))
+            pessoa.contrato_id = _int_or_none(d.get('contrato_id'))
+            pessoa.aprovacao_pendente = bool(_int_or_none(d.get('aprovacao_pendente')))
+            pessoa.motivo_rejeicao = (str(d.get('motivo_rejeicao')).strip() if d.get('motivo_rejeicao') else None) or None
+            pessoa.link_foto_status = (str(d.get('link_foto_status')).strip() if d.get('link_foto_status') else None) or None
             if src_grupo_i and src_grupo_i in grupo_by_src:
                 pessoa.grupo_id = grupo_by_src[src_grupo_i]
             if src_emp_i and src_emp_i in emp_by_src:
@@ -729,7 +752,9 @@ def importar(
                 d['user_id'] = d.get('visitor_id')
             _upsert_visitante_from_user(d)
 
-        db.session.flush()
+        # Confirma cadastros antes dos eventos: no merge sem eventos novos nenhum
+        # commit posterior acontecia e as atualizações de pessoas se perdiam.
+        db.session.commit()
 
         # ---- eventos (pode ter dezenas/centenas de milhares; commit em lotes) ----
         ev_cols_fallback = [

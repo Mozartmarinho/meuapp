@@ -266,6 +266,14 @@ class AcessoPessoa(db.Model):
     foto = db.Column(db.Text)  # data URL ou path
     observacao = db.Column(db.String(255))
     data_criacao = db.Column(db.DateTime, default=datetime.utcnow)
+    # Campos novos do Sollus Access (users), trazidos pelo importador.
+    data_nascimento = db.Column(db.Date)
+    sexo = db.Column(db.String(1))  # M | F
+    funcao_id = db.Column(db.Integer)  # id em sollusaccess.funcoes (sem tabela local)
+    contrato_id = db.Column(db.Integer)  # id em sollusaccess.empresas_contratos
+    aprovacao_pendente = db.Column(db.Boolean, default=False)
+    motivo_rejeicao = db.Column(db.String(255))
+    link_foto_status = db.Column(db.String(12))
 
     grupo = db.relationship('AcessoGrupo', back_populates='pessoas')
     empresa_ref = db.relationship('AcessoEmpresa')
@@ -317,6 +325,13 @@ class AcessoPessoa(db.Model):
             'foto': self.foto or '',
             'tem_foto': bool(self.foto),
             'observacao': self.observacao or '',
+            'data_nascimento': self.data_nascimento.isoformat() if self.data_nascimento else '',
+            'sexo': self.sexo or '',
+            'funcao_id': self.funcao_id,
+            'contrato_id': self.contrato_id,
+            'aprovacao_pendente': bool(self.aprovacao_pendente),
+            'motivo_rejeicao': self.motivo_rejeicao or '',
+            'link_foto_status': self.link_foto_status or '',
         }
 
 
