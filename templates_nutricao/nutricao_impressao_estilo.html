@@ -1,0 +1,152 @@
+{# Estilo compartilhado das telas de impressão e totalização (mesmo visual da impressão de etiquetas). #}
+<style>
+.imp-gen { max-width: 920px; }
+.imp-gen .page-header { margin-bottom: 1rem; }
+.imp-gen .page-header h1 { font-size: clamp(1.25rem, 2vw, 1.6rem); letter-spacing: -0.02em; }
+.imp-gen .page-header p { font-size: 0.86rem; margin-top: 0.25rem; }
+.imp-card {
+  background: #fff;
+  border: 1px solid #e4ebf5;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(13, 43, 92, 0.05);
+  padding: 1rem 1.1rem 1.15rem;
+  margin-bottom: 0.85rem;
+}
+.imp-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+}
+.imp-card-head h2 { margin: 0; font-size: 0.95rem; color: #0d2b5c; }
+.imp-card-head span { font-size: 0.75rem; color: #64748b; }
+.imp-field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.imp-field + .imp-field, .imp-grid + .imp-field, .imp-field + .imp-grid { margin-top: 0.95rem; }
+.imp-grid > .imp-field { margin-top: 0; }
+.imp-label { font-size: 0.72rem; font-weight: 700; color: #475569; letter-spacing: 0.02em; }
+.imp-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; }
+.imp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.85rem 1rem;
+  align-items: start;
+}
+.imp-gen .form-control { min-height: 38px; }
+.imp-pills, .imp-chips { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.imp-pills label, .imp-chips label, .imp-horas label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  border: 1px solid #d7e1ee;
+  background: #f8fafc;
+  color: #1e293b;
+  border-radius: 999px;
+  padding: 0.42rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .15s, background .15s, color .15s, box-shadow .15s;
+}
+.imp-pills input, .imp-chips input, .imp-horas input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.imp-pills label:has(input:checked),
+.imp-chips label:has(input:checked),
+.imp-horas label:has(input:checked) {
+  background: #1b4f9c;
+  border-color: #1b4f9c;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(27, 79, 156, 0.22);
+}
+.imp-pills label:hover, .imp-chips label:hover, .imp-horas label:hover { border-color: #1b4f9c; }
+.imp-pills label.is-off { opacity: 0.55; cursor: not-allowed; }
+.imp-pills label:has(input:disabled:checked) { box-shadow: none; }
+.imp-chips {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0.15rem;
+}
+.imp-chips label.imp-chip-todos { border-style: dashed; }
+.imp-chips label[hidden] { display: none; }
+.imp-busca { max-width: 280px; margin-bottom: 0.7rem; }
+.imp-hint { font-size: 0.72rem; color: #64748b; }
+.imp-horas {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(34px, 1fr));
+  gap: 0.35rem;
+}
+.imp-horas label { justify-content: center; border-radius: 8px; padding: 0.4rem 0.2rem; }
+.imp-horas.is-off { opacity: 0.45; pointer-events: none; }
+.imp-mini-actions { display: flex; gap: 0.4rem; }
+.imp-mini-actions button {
+  border: 0;
+  background: none;
+  color: #1b4f9c;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+}
+.imp-mini-actions button:hover { text-decoration: underline; }
+.imp-toggles { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.95rem; }
+.imp-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  color: #334155;
+  margin: 0;
+}
+.imp-toggle input { width: 0.95rem; height: 0.95rem; margin: 0; }
+.imp-inline { display: flex; align-items: center; gap: 0.5rem; margin-left: 1.45rem; max-width: 240px; }
+.imp-inline .form-control:disabled { opacity: 0.5; }
+.imp-actions { display: flex; gap: 0.6rem; align-items: center; margin: 0.2rem 0 1.2rem; }
+.imp-gen .btn-ghost { background: transparent; color: #475569; border: 1px solid #d7e1ee; }
+@media (max-width: 760px) {
+  .imp-horas { grid-template-columns: repeat(6, 1fr); }
+}
+@media (max-width: 640px) {
+  .imp-grid { grid-template-columns: 1fr; }
+  .imp-card-head { flex-direction: column; gap: 0.15rem; }
+}
+</style>
+<script>
+/* Lista de chips com opção "Todos": marcar Todos desmarca os outros e vice-versa. */
+function impChipsBind(box){
+  if (!box || box.dataset.bound) return;
+  box.dataset.bound = '1';
+  box.addEventListener('change', (ev) => {
+    const alvo = ev.target;
+    if (!alvo.matches('input[type="checkbox"]')) return;
+    const todos = box.querySelector('input[data-todos]');
+    if (!todos) return;
+    if (alvo === todos && todos.checked){
+      box.querySelectorAll('input[type="checkbox"]:not([data-todos])').forEach(c => { c.checked = false; });
+    } else if (alvo !== todos && alvo.checked){
+      todos.checked = false;
+    }
+    if (!box.querySelector('input[type="checkbox"]:checked')) todos.checked = true;
+  });
+}
+/* Campo de busca que filtra os chips da lista indicada em data-chips. */
+document.addEventListener('input', (ev) => {
+  const campo = ev.target;
+  if (!campo.matches || !campo.matches('.imp-busca[data-chips]')) return;
+  const box = document.getElementById(campo.dataset.chips);
+  if (!box) return;
+  const termo = campo.value.trim().toLowerCase();
+  box.querySelectorAll('label').forEach(l => {
+    if (l.classList.contains('imp-chip-todos')) return;
+    l.hidden = !!termo && !l.textContent.toLowerCase().includes(termo);
+  });
+});
+function impChipsValores(box){
+  return [...box.querySelectorAll('input[type="checkbox"]:checked')].map(c => c.value);
+}
+</script>

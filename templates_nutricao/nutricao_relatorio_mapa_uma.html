@@ -1,182 +1,132 @@
 {% extends "base_nutricao.html" %}
 {% block content %}
-<div class="uma-cadastro">
-<div class="page-header">
-  <h1>Impressão de Mapas da U.M.A.</h1>
-  <p>Enteral, fórmulas infantis, suplementos e LVE</p>
-</div>
-
-<div class="card uma-panel">
-  <div class="uma-topo">
-    <div class="form-group uma-data">
-      <label class="form-label" for="fData">Data:</label>
-      <input class="form-control" type="date" id="fData" value="{{ data_padrao }}">
-    </div>
-    <div class="form-group uma-grupo">
-      <label class="form-label" for="fGrupo">Grupo de clínica:</label>
-      <select class="form-control" id="fGrupo"></select>
-    </div>
+{% include "nutricao_impressao_estilo.html" %}
+<div class="imp-gen">
+  <div class="page-header">
+    <h1>Impressão de Mapas da U.M.A.</h1>
+    <p>Enteral, fórmulas infantis, suplementos e LVE. A impressão abre em seguida.</p>
   </div>
 
-  <fieldset class="uma-box">
-    <legend>Imprimir por:</legend>
-    <div class="uma-radios">
-      <label><input type="radio" name="imprimirPor" value="clinica" checked onchange="atualizarFiltro()"> Clínica</label>
-      <label><input type="radio" name="imprimirPor" value="enfermaria" onchange="atualizarFiltro()"> Enfermaria</label>
-    </div>
-    <div class="form-group uma-filtro">
-      <label class="form-label" id="lblFiltro" for="fFiltro">Clínica:</label>
-      <select class="form-control" id="fFiltro"></select>
-    </div>
-  </fieldset>
+  <section class="imp-card">
+    <header class="imp-card-head">
+      <h2>Filtros</h2>
+      <span>O que entra no mapa</span>
+    </header>
 
-  <fieldset class="uma-box">
-    <legend>Imprimir</legend>
-    <div class="uma-radios uma-cats">
-      <label><input type="radio" name="categoria" value="enteral" checked> Enteral</label>
-      <label><input type="radio" name="categoria" value="suplementos"> Suplementos</label>
-      <label><input type="radio" name="categoria" value="formula_infantil"> Fórm. Infantis</label>
-      <label><input type="radio" name="categoria" value="lve"> LVE</label>
+    <div class="imp-field">
+      <span class="imp-label">Imprimir</span>
+      <div class="imp-pills">
+        <label><input type="radio" name="categoria" value="enteral" checked> Enteral</label>
+        <label><input type="radio" name="categoria" value="suplementos"> Suplementos</label>
+        <label><input type="radio" name="categoria" value="formula_infantil"> Fórmulas infantis</label>
+        <label><input type="radio" name="categoria" value="lve"> LVE</label>
+      </div>
     </div>
-  </fieldset>
 
-  <fieldset class="uma-box">
-    <legend>Horários</legend>
-    <label class="uma-sel-horas"><input type="checkbox" id="fSelHoras" onchange="toggleHoras()"> Selecionar horários</label>
-    <div class="uma-horas" id="boxHoras"></div>
-    <div class="uma-hora-actions">
-      <button type="button" class="btn btn-ghost btn-sm" onclick="setHoras(true)">Marcar todos</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="setHoras(false)">Limpar</button>
+    <div class="imp-grid">
+      <div class="imp-field">
+        <label class="imp-label" for="fData">Data</label>
+        <input class="form-control" type="date" id="fData" value="{{ data_padrao }}">
+      </div>
+      <div class="imp-field">
+        <label class="imp-label" for="fGrupo">Grupo de clínica</label>
+        <select class="form-control" id="fGrupo"></select>
+      </div>
+      <div class="imp-field">
+        <span class="imp-label">Imprimir por</span>
+        <div class="imp-pills">
+          <label><input type="radio" name="imprimirPor" value="clinica" checked onchange="atualizarFiltro()"> Clínica</label>
+          <label><input type="radio" name="imprimirPor" value="enfermaria" onchange="atualizarFiltro()"> Enfermaria</label>
+        </div>
+      </div>
+      <div class="imp-field">
+        <label class="imp-label" id="lblFiltro" for="fFiltro">Clínica</label>
+        <select class="form-control" id="fFiltro"></select>
+      </div>
     </div>
-  </fieldset>
+  </section>
 
-  <fieldset class="uma-box">
-    <legend>Opções</legend>
-    <div class="uma-opcoes">
-      <div>
-        <div class="uma-opcao-titulo">Coluna extra a exibir</div>
-        <div class="uma-radios uma-col">
+  <section class="imp-card">
+    <header class="imp-card-head">
+      <h2>Horários</h2>
+      <span>Sem seleção, saem todos os horários</span>
+    </header>
+    <div class="imp-label-row">
+      <label class="imp-toggle">
+        <input type="checkbox" id="fSelHoras" onchange="toggleHoras()">
+        <span>Selecionar horários</span>
+      </label>
+      <span class="imp-mini-actions">
+        <button type="button" onclick="setHoras(true)">Marcar todos</button>
+        <button type="button" onclick="setHoras(false)">Limpar</button>
+      </span>
+    </div>
+    <div class="imp-horas" id="boxHoras" style="margin-top:0.75rem"></div>
+  </section>
+
+  <section class="imp-card">
+    <header class="imp-card-head">
+      <h2>Opções</h2>
+      <span>Como o mapa sai na folha</span>
+    </header>
+    <div class="imp-grid">
+      <div class="imp-field">
+        <span class="imp-label">Coluna extra</span>
+        <div class="imp-pills">
           <label><input type="radio" name="colunaExtra" value="diagnostico" checked> Diagnóstico</label>
           <label><input type="radio" name="colunaExtra" value="grupo_dieta"> Grupo da dieta</label>
         </div>
       </div>
-      <div>
-        <div class="uma-opcao-titulo">Sistema</div>
-        <div class="uma-radios uma-col">
+      <div class="imp-field">
+        <span class="imp-label">Sistema</span>
+        <div class="imp-pills">
           <label><input type="radio" name="sistema" value="aberto" checked> Aberto</label>
           <label><input type="radio" name="sistema" value="ambos"> Ambos</label>
           <label><input type="radio" name="sistema" value="fechado"> Fechado</label>
         </div>
       </div>
-      <div>
-        <div class="uma-opcao-titulo">Tipo de mapa</div>
-        <div class="uma-radios uma-col">
+      <div class="imp-field">
+        <span class="imp-label">Tipo de mapa</span>
+        <div class="imp-pills">
           <label><input type="radio" name="tipoMapa" value="trabalho" checked> Trabalho</label>
           <label><input type="radio" name="tipoMapa" value="cobranca"> Cobrança</label>
         </div>
       </div>
-      <div>
-        <div class="uma-opcao-titulo">Linhas em branco</div>
-        <input class="form-control uma-linhas" type="number" id="fLinhasBranco" min="0" max="40" value="0">
+      <div class="imp-field">
+        <label class="imp-label" for="fLinhasBranco">Linhas em branco</label>
+        <input class="form-control" type="number" id="fLinhasBranco" min="0" max="40" value="0" style="max-width:110px">
       </div>
     </div>
-    <div class="uma-checks">
-      <label><input type="checkbox" id="fSepararGrupo"> Separar o relatório por grupo de clínica</label>
-      <label><input type="checkbox" id="fSemProduto"> Não imprimir o produto</label>
+
+    <div class="imp-toggles">
+      <label class="imp-toggle">
+        <input type="checkbox" id="fSepararGrupo">
+        <span>Separar o relatório por grupo de clínica</span>
+      </label>
+      <label class="imp-toggle">
+        <input type="checkbox" id="fSemProduto">
+        <span>Não imprimir o produto</span>
+      </label>
+      <label class="imp-toggle">
+        <input type="checkbox" id="fAmostra" onchange="toggleAmostra()">
+        <span>Imprimir amostra</span>
+      </label>
+      <div class="imp-inline">
+        <label class="imp-label" for="fAmostraVal" style="margin:0">Quantidade</label>
+        <input class="form-control" type="number" step="0.01" id="fAmostraVal" value="50.00" disabled>
+      </div>
     </div>
-  </fieldset>
+  </section>
 
-  <div class="uma-amostra">
-    <label><input type="checkbox" id="fAmostra" onchange="toggleAmostra()"> Imprimir amostra</label>
-    <input class="form-control" type="number" step="0.01" id="fAmostraVal" value="50.00" disabled>
-  </div>
-
-  <div class="uma-actions">
+  <div class="imp-actions">
     <button type="button" class="btn btn-primary" onclick="imprimir()">
-      <i class="fas fa-print"></i> Imprimir
+      <i class="fas fa-print"></i> Imprimir mapa
     </button>
     <button type="button" class="btn btn-ghost" onclick="location.href='{{ url_for('nutricao.dashboard') }}'">
-      <i class="fas fa-times"></i> Fechar
+      Fechar
     </button>
   </div>
 </div>
-</div>
-
-<style>
-.uma-cadastro .page-header { margin-bottom: 1rem; }
-.uma-cadastro .page-header h1 { font-size: clamp(1.12rem, 2vw, 1.52rem); }
-.uma-cadastro .page-header p { font-size: 0.76rem; margin-top: 0.2rem; }
-.uma-cadastro .btn { gap: 0.32rem; padding: 0.56rem 1rem; font-size: 0.76rem; border-radius: 0.3rem; }
-.uma-cadastro .btn-sm { padding: 0.32rem 0.6rem; font-size: 0.68rem; }
-.uma-cadastro .form-label { font-size: 0.72rem; margin-bottom: 0.32rem; }
-.uma-cadastro .form-control {
-  padding: 0.48rem 0.6rem;
-  font-size: 0.8rem;
-  border-radius: 0.3rem;
-  min-height: 0;
-  height: auto;
-  line-height: 1.25;
-}
-.uma-cadastro .form-control:focus { box-shadow: 0 0 0 2px rgba(27, 79, 156, 0.15); }
-.uma-cadastro .form-group { margin-bottom: 0.8rem; }
-.uma-cadastro input[type="radio"],
-.uma-cadastro input[type="checkbox"] {
-  width: 0.72rem;
-  height: 0.72rem;
-  margin: 0;
-  flex-shrink: 0;
-}
-.uma-topo { display: flex; flex-wrap: wrap; gap: 0.8rem 1.2rem; }
-.uma-data { max-width: 176px; margin-bottom: 0; }
-.uma-grupo { flex: 1; min-width: 200px; margin-bottom: 0; }
-.uma-filtro { margin: 0.6rem 0 0; max-width: 336px; }
-.uma-panel { padding: 0.88rem 1rem 1.12rem; max-width: 760px; }
-.uma-box {
-  border: 1px solid #dbe3ee; border-radius: 6px; padding: 0.68rem 0.8rem 0.8rem;
-  margin: 0.72rem 0; background: #f8fafc;
-}
-.uma-box legend { font-size: 0.68rem; font-weight: 700; color: #334155; padding: 0 0.32rem; }
-.uma-radios { display: flex; flex-wrap: wrap; gap: 0.52rem 1rem; }
-.uma-radios label { display: flex; align-items: center; gap: 0.32rem; font-size: 0.74rem; color: #334155; margin: 0; }
-.uma-cats { gap: 0.6rem 1.2rem; }
-.uma-horas {
-  display: grid; grid-template-columns: repeat(12, minmax(29px, 1fr)); gap: 0.28rem;
-}
-.uma-horas label {
-  display: flex; align-items: center; justify-content: center; gap: 0.2rem;
-  font-size: 0.66rem; border: 1px solid #dbe3ee; border-radius: 5px;
-  padding: 0.24rem 0.12rem; background: #fff; margin: 0;
-}
-.uma-hora-actions { margin-top: 0.44rem; display: flex; gap: 0.32rem; }
-.uma-sel-horas {
-  display: flex; align-items: center; gap: 0.32rem;
-  font-size: 0.74rem; color: #334155; margin: 0 0 0.48rem;
-}
-.uma-horas.is-off { opacity: 0.45; }
-.uma-opcoes {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr 0.9fr 0.75fr;
-  gap: 0.55rem 0.8rem;
-}
-.uma-opcao-titulo { font-size: 0.68rem; font-weight: 700; color: #334155; margin-bottom: 0.28rem; }
-.uma-col { flex-direction: column; align-items: flex-start; gap: 0.28rem; }
-.uma-linhas { max-width: 72px; }
-.uma-checks { display: flex; flex-direction: column; gap: 0.36rem; margin-top: 0.62rem; }
-.uma-checks label {
-  display: flex; align-items: center; gap: 0.32rem;
-  font-size: 0.74rem; color: #334155; margin: 0;
-}
-.uma-amostra {
-  display: flex; align-items: center; gap: 0.6rem; margin: 0.68rem 0 0.88rem;
-  font-size: 0.74rem; color: #334155;
-}
-.uma-amostra .form-control { max-width: 96px; }
-.uma-actions { display: flex; gap: 0.48rem; flex-wrap: wrap; }
-@media (max-width:700px){
-  .uma-horas { grid-template-columns: repeat(6, 1fr); }
-  .uma-opcoes { grid-template-columns: 1fr 1fr; }
-}
-</style>
 
 <script>
 const CLINICAS = {{ clinicas|tojson }};
@@ -191,6 +141,8 @@ const ENFERMARIAS = {{ enfermarias|tojson }};
   }
   box.innerHTML = html;
 })();
+
+function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
 
 function preencherGrupos(){
   const sel = document.getElementById('fGrupo');
@@ -211,19 +163,17 @@ function atualizarFiltro(){
   const lbl = document.getElementById('lblFiltro');
   const sel = document.getElementById('fFiltro');
   if (por === 'enfermaria'){
-    lbl.textContent = 'Enfermaria:';
+    lbl.textContent = 'Enfermaria';
     sel.innerHTML = '<option value="">Todas</option>' + ENFERMARIAS.map(e =>
       `<option value="${e.id}" data-nome="${esc(e.nome)}">${esc(e.nome)}</option>`
     ).join('');
   } else {
-    lbl.textContent = 'Clínica:';
-    sel.innerHTML = '<option value="">Todos</option>' + CLINICAS.map(c =>
+    lbl.textContent = 'Clínica';
+    sel.innerHTML = '<option value="">Todas</option>' + CLINICAS.map(c =>
       `<option value="${c.id}" data-nome="${esc(c.nome)}">${esc(c.nome)}</option>`
     ).join('');
   }
 }
-
-function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
 
 function setHoras(on){
   const sel = document.getElementById('fSelHoras');
