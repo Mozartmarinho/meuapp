@@ -103,5 +103,88 @@ class ImpressaoMapaDistribuicaoTest(unittest.TestCase):
         self.assertEqual(rel['tipo'], 'desjejum')
 
 
+class DistribuicaoLeitosTest(unittest.TestCase):
+    """Copeira e produção: grade de leitos, com vagos."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = create_app()
+        cls.app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
+        cls.app.config['TESTING'] = True
+        cls.ctx = cls.app.app_context()
+        cls.ctx.push()
+        db.create_all()
+
+    @classmethod
+    def tearDownClass(cls):
+        db.session.remove()
+        db.drop_all()
+        cls.ctx.pop()
+
+    def setUp(self):
+        from models_nutricao import NutClinica, NutEnfermaria, NutLeito, NutGrupoClinica
+        db.session.query(NutMapaRefeicao).delete()
+        db.session.query(NutLeito).delete()
+        NutGrupoClinica.query.delete()
+        NutClinica.query.delete()
+        NutEnfermaria.query.delete()
+        db.session.commit()
+        cli = NutClinica(nome='CARDIOLOGIA', ativo=True)
+        enf = NutEnfermaria(nome='134', ativo=True)
+        db.session.add_all([cli, enf])
+        db.session.flush()
+        cli.enfermarias.append(enf)
+        for n in (1, 2, 3):
+            db.session.add(NutLeito(enfermaria_id=enf.id, numero=n, nome=str(n).zfill(2), ativo=True))
+        hoje = date.today()
+        db.session.add(NutMapaRefeicao(
+            data_refeicao=hoje, nome='Lucas Leito', clinica='CARDIOLOGIA', enfermaria='134',
+            leito='01', prontuario='8453723', dieta='BRANDA HIOS', observacoes='S/ SAL',
+            fl_desjejum=True, fl_almoco=False, data_saida=hoje, ativo=True,
+        ))
+        db.session.add(NutMapaRefeicao(
+            data_refeicao=hoje, nome='Maria Leito', clinica='CARDIOLOGIA', enfermaria='134',
+            leito='03', prontuario='1740689', dieta='PASTOSA', fl_desjejum=False, ativo=True,
+        ))
+        db.session.commit()
+
+    def test_copeira_lista_todos_os_leitos(self):
+        from nutricao_service import gerar_impressao_distribuicao_leitos
+        rel = gerar_impressao_distribuicao_leitos(date.today(), modelo='copeira')
+        self.assertEqual(rel['titulo'], 'MAPA DE DISTRIBUIÇÃO')
+        self.assertEqual(len(rel['grupos']), 1)
+        g = rel['grupos'][0]
+        self.assertEqual(g['setor'], 'CARDIOLOGIA-134')
+        self.assertEqual([l['leito'] for l in g['linhas']], ['01', '02', '03'])
+        self.assertTrue(g['linhas'][1]['vago'])
+        self.assertEqual(g['linhas'][0]['prontuario'], '8453723')
+        self.assertEqual(g['linhas'][0]['obs'], 'S/ SAL')
+        self.assertTrue(g['linhas'][0]['saida'])
+        self.assertEqual(rel['total_ocupados'], 2)
+
+    def test_producao_marca_quem_recebe_a_refeicao(self):
+        from nutricao_service import gerar_impressao_distribuicao_leitos
+        rel = gerar_impressao_distribuicao_leitos(
+            date.today(), clinica_nomes=['CARDIOLOGIA'], tipo_refeicao='DESJ', modelo='producao',
+        )
+        self.assertEqual(rel['tipo_label'], 'Desjejum')
+        g = rel['grupos'][0]
+        self.assertEqual([l['recebe'] for l in g['linhas']], [True, False, False])
+        self.assertEqual(rel['total_recebem'], 1)
+
+    def test_template_imprime_os_dois_modelos(self):
+        from flask import render_template
+        from nutricao_service import gerar_impressao_distribuicao_leitos
+        for modelo, esperado in (('copeira', 'Lucas Leito'), ('producao', 'N.C.')):
+            with self.app.test_request_context():
+                html = render_template(
+                    'nutricao_impressao_distribuicao_leitos_print.html',
+                    r=gerar_impressao_distribuicao_leitos(date.today(), modelo=modelo),
+                    active_page='impressao_mapa_distribuicao',
+                )
+            self.assertIn(esperado, html)
+            self.assertIn('São Geraldo', html)
+
+
 if __name__ == '__main__':
     unittest.main()

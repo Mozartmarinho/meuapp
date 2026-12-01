@@ -22,6 +22,7 @@
       <thead>
         <tr>
           <th>Clínica</th>
+          <th>Nutricionista</th>
           <th style="width:72px;text-align:center">Ativo</th>
           <th style="width:104px">Ações</th>
         </tr>
@@ -30,6 +31,7 @@
         {% for c in clinicas %}
         <tr data-id="{{ c.id }}" data-nome="{{ c.nome }}" data-ativo="{{ '1' if c.ativo else '0' }}">
           <td>{{ c.nome }}</td>
+          <td>{{ c.nutricionista_nome or '—' }}</td>
           <td style="text-align:center">
             <input type="checkbox" class="chk-ativo" {% if c.ativo %}checked{% endif %} onchange="toggleAtivo({{ c.id }}, this.checked)">
           </td>
@@ -37,7 +39,7 @@
             <button class="btn btn-ghost btn-sm" type="button" onclick="location.href='{{ url_for('nutricao.enfermarias') }}?clinica_id={{ c.id }}'" title="Vincular enfermarias">
               <i class="fas fa-link"></i>
             </button>
-            <button class="btn btn-ghost btn-sm" type="button" onclick='abrirClinica({{ {"id": c.id, "nome": c.nome, "ativo": c.ativo}|tojson }})' title="Editar">
+            <button class="btn btn-ghost btn-sm" type="button" onclick='abrirClinica({{ {"id": c.id, "nome": c.nome, "ativo": c.ativo, "nutricionista_id": c.nutricionista_id}|tojson }})' title="Editar">
               <i class="fas fa-edit"></i>
             </button>
             <button class="btn btn-ghost btn-sm" type="button" onclick="excluirClinica({{ c.id }})" title="Excluir">
@@ -47,7 +49,7 @@
         </tr>
         {% else %}
         <tr id="linhaVazia">
-          <td colspan="3" style="text-align:center;color:#6B7280;">Nenhuma clínica cadastrada.</td>
+          <td colspan="4" style="text-align:center;color:#6B7280;">Nenhuma clínica cadastrada.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -128,6 +130,8 @@
 </style>
 
 <script>
+const NUTRICIONISTAS = {{ (nutricionistas or [])|tojson }};
+
 function filtrarClinicas(){
   const q = (document.getElementById('buscaClinica').value || '').toLowerCase().trim();
   document.querySelectorAll('#tabelaClinicasBody tr').forEach(tr => {
@@ -143,6 +147,13 @@ function abrirClinica(data){
     <div class="form-group">
       <label class="form-label">Clínica *</label>
       <input class="form-control" id="f-clinica-nome" value="${(data && data.nome) ? String(data.nome).replace(/"/g,'&quot;') : ''}" placeholder="Ex: CTI - 1">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="f-clinica-nutri">Nutricionista responsável</label>
+      <select class="form-control" id="f-clinica-nutri">
+        <option value="">Nenhum</option>
+        ${NUTRICIONISTAS.map(n => `<option value="${n.id}" ${data && data.nutricionista_id === n.id ? 'selected' : ''}>${String(n.nome).replace(/</g,'&lt;')}</option>`).join('')}
+      </select>
     </div>
     <div class="form-group" style="display:flex;align-items:center;gap:8px;margin-top:12px;">
       <input type="checkbox" id="f-clinica-ativo" ${(data ? data.ativo !== false : true) ? 'checked' : ''}>
@@ -161,6 +172,7 @@ async function salvarClinica(){
   }
   const body = {
     nome,
+    nutricionista_id: document.getElementById('f-clinica-nutri')?.value || null,
     ativo: !!document.getElementById('f-clinica-ativo')?.checked
   };
   const id = window._editClinicaId;

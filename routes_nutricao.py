@@ -128,6 +128,9 @@ from nutricao_service import (
     gerar_impressao_etiquetas,
     gerar_impressao_mapa,
     gerar_impressao_mapa_distribuicao,
+    gerar_impressao_distribuicao_leitos,
+    list_nutricionistas,
+    nomes_clinicas_do_nutricionista,
     list_tipos_refeicao_impressao,
     get_mapa_substituicoes,
     opcoes_itens_refeicao,
@@ -1834,6 +1837,15 @@ def _filtro_nome_imprimir(imprimir_por, filtro_id, filtro_nome):
     return filtro_nome
 
 
+def _nutricionista_id_valido(valor):
+    """Id do nutricionista só se estiver na lista de nutricionistas do cliente."""
+    try:
+        nid = int(valor)
+    except (TypeError, ValueError):
+        return None
+    return nid if any(n['id'] == nid for n in list_nutricionistas()) else None
+
+
 # ---- CLINICAS (página) ----
 @nutricao.route('/nutricao/clinicas')
 def clinicas():
@@ -1841,6 +1853,7 @@ def clinicas():
     return render_template(
         'nutricao_clinicas.html',
         clinicas=_list_clinicas_db(somente_ativas=False),
+        nutricionistas=list_nutricionistas(),
         **active('cadastro_clinicas')
     )
 
@@ -1859,6 +1872,7 @@ def api_clinicas():
             cliente_id=write_cliente_id(),
             nome=nome,
             centro_custo=(d.get('centro_custo') or '').strip() or None,
+            nutricionista_id=_nutricionista_id_valido(d.get('nutricionista_id')),
             ativo=bool(d.get('ativo', True)),
         )
         _tag_cliente(row)
@@ -1913,6 +1927,8 @@ def api_clinica_ops(cid):
         row.nome = nome
     if 'centro_custo' in d:
         row.centro_custo = (d.get('centro_custo') or '').strip() or None
+    if 'nutricionista_id' in d:
+        row.nutricionista_id = _nutricionista_id_valido(d.get('nutricionista_id'))
     if 'ativo' in d:
         row.ativo = bool(d.get('ativo'))
     db.session.commit()
@@ -4100,6 +4116,7 @@ def impressao_mapa():
     return render_template(
         'nutricao_impressao_mapa.html',
         clinicas=_list_clinicas_db(somente_ativas=True),
+        nutricionistas=list_nutricionistas(),
         data_padrao=date.today().isoformat(),
         **active('impressao_mapa')
     )
@@ -4115,6 +4132,7 @@ def impressao_mapa_imprimir():
         data_de=data_de,
         data_ate=data_ate,
         clinica_nome=clinica or None,
+        nutricionista_id=request.args.get('nutricionista', type=int),
     )
     return render_template(
         'nutricao_impressao_mapa_print.html',
@@ -4146,6 +4164,19 @@ def impressao_mapa_distribuicao_imprimir():
         unica = (request.args.get('clinicas') or '').strip()
         if unica:
             clinicas = [p.strip() for p in unica.split(',') if p.strip()]
+    modelo = (request.args.get('modelo') or 'lista').strip()
+    if modelo in ('copeira', 'producao'):
+        rel = gerar_impressao_distribuicao_leitos(
+            data_ref=data_de,
+            clinica_nomes=clinicas or None,
+            tipo_refeicao=tipo,
+            modelo=modelo,
+        )
+        return render_template(
+            'nutricao_impressao_distribuicao_leitos_print.html',
+            r=rel,
+            **active('impressao_mapa_distribuicao')
+        )
     rel = gerar_impressao_mapa_distribuicao(
         data_de=data_de,
         data_ate=data_ate,

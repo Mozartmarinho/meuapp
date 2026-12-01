@@ -4,15 +4,27 @@
 <div class="imp-gen">
   <div class="page-header">
     <h1>Impressão mapa distribuição</h1>
-    <p>Imprime a lista de distribuição por clínica, período e tipo de refeição. A impressão abre em seguida.</p>
+    <p>Imprime a distribuição por clínica e tipo de refeição: a lista, a folha da copeira ou a folha da produção. A impressão abre em seguida.</p>
   </div>
+
+  <section class="imp-card">
+    <header class="imp-card-head">
+      <h2>Modelo</h2>
+      <span id="modeloAjuda">Pacientes da refeição, agrupados por clínica</span>
+    </header>
+    <div class="imp-pills">
+      <label><input type="radio" name="modelo" value="lista" checked> Lista</label>
+      <label><input type="radio" name="modelo" value="copeira"> Distribuição (copeira)</label>
+      <label><input type="radio" name="modelo" value="producao"> Distribuição (produção)</label>
+    </div>
+  </section>
 
   <section class="imp-card">
     <header class="imp-card-head">
       <h2>Refeição e período</h2>
       <span>O que entra na lista</span>
     </header>
-    <div class="imp-field">
+    <div class="imp-field" id="campoTipo">
       <span class="imp-label">Tipo de refeição</span>
       <div class="imp-pills">
         {% for t in tipos or [] %}
@@ -22,10 +34,10 @@
     </div>
     <div class="imp-grid">
       <div class="imp-field">
-        <label class="imp-label" for="fDe">De</label>
+        <label class="imp-label" for="fDe" id="lblDe">De</label>
         <input class="form-control" type="date" id="fDe" value="{{ data_padrao }}">
       </div>
-      <div class="imp-field">
+      <div class="imp-field" id="campoAte">
         <label class="imp-label" for="fAte">Até</label>
         <input class="form-control" type="date" id="fAte" value="{{ data_padrao }}">
       </div>
@@ -59,9 +71,31 @@
 <script>
 impChipsBind(document.getElementById('boxClinicas'));
 
+const MODELO_AJUDA = {
+  lista: 'Pacientes da refeição, agrupados por clínica',
+  copeira: 'Um bloco por leito, com nome, prontuário, dieta e obs. Inclui leitos vagos',
+  producao: 'Tabela por clínica/enfermaria com coluna da refeição para anotar. Leito vago sai como N.C.'
+};
+
+function modeloAtual(){
+  return document.querySelector('input[name="modelo"]:checked')?.value || 'lista';
+}
+
+function aplicarModelo(){
+  const m = modeloAtual();
+  const porLeito = m !== 'lista';
+  document.getElementById('modeloAjuda').textContent = MODELO_AJUDA[m];
+  document.getElementById('campoAte').style.display = porLeito ? 'none' : '';
+  document.getElementById('lblDe').textContent = porLeito ? 'Data da refeição' : 'De';
+  document.getElementById('campoTipo').style.display = m === 'copeira' ? 'none' : '';
+}
+document.querySelectorAll('input[name="modelo"]').forEach(el => el.addEventListener('change', aplicarModelo));
+aplicarModelo();
+
 function imprimirDistribuicao(){
+  const modelo = modeloAtual();
   const de = document.getElementById('fDe').value;
-  const ate = document.getElementById('fAte').value;
+  const ate = modelo === 'lista' ? document.getElementById('fAte').value : de;
   const tipo = document.querySelector('input[name="tipo"]:checked')?.value || '';
   if (!de || !ate){
     showToast('Informe o período','error');
@@ -75,7 +109,7 @@ function imprimirDistribuicao(){
     showToast('Selecione o tipo de refeição','error');
     return;
   }
-  const qs = new URLSearchParams({ data_de: de, data_ate: ate, tipo: tipo });
+  const qs = new URLSearchParams({ data_de: de, data_ate: ate, tipo: tipo, modelo: modelo });
   impChipsValores(document.getElementById('boxClinicas')).forEach(v => {
     if (v) qs.append('clinica', v);
   });

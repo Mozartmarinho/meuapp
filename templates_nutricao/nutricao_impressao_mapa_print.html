@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <title>Impressão mapa da nutrição — {{ r.data_de_label }}</title>
+  <title>Mapa da nutrição — {{ r.data_de_label }}{% if r.nutricionista %} — {{ r.nutricionista }}{% endif %}</title>
   <style>
     @page { margin: 8mm; size: A4 landscape; }
     body {
@@ -10,63 +10,48 @@
       color: #000;
       margin: 0;
       padding: 10px 12px 20px;
-      font-size: 10px;
-    }
-    .head-top {
-      display: flex;
-      justify-content: space-between;
-      margin-bottom: 4px;
-      font-size: 11px;
-    }
-    h1 {
-      text-align: center;
-      font-size: 14px;
-      margin: 2px 0 8px;
-      font-weight: 700;
-      text-transform: uppercase;
-    }
-    .filtros {
-      font-size: 10px;
-      margin-bottom: 8px;
-      line-height: 1.35;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: auto;
-    }
-    th, td {
-      border: 1px solid #000;
-      padding: 2px 4px;
-      vertical-align: middle;
       font-size: 9px;
     }
-    th {
+    .no-print { margin-bottom: 8px; }
+    h1 {
       text-align: center;
-      background: #f3f3f3;
-      font-weight: 700;
+      font-size: 13px;
+      font-weight: 400;
+      margin: 0 0 8px;
     }
-    td.flag, th.flag { text-align: center; width: 18px; font-weight: 700; }
-    td.nome { text-align: left; }
-    td.num { text-align: center; }
-    tr.grupo td {
-      background: #0f2a56;
-      color: #fff;
-      font-weight: 700;
-      letter-spacing: 0.02em;
+    .filtros { font-size: 9px; margin-bottom: 6px; }
+    .grupo { margin-bottom: 12px; page-break-inside: avoid; break-inside: avoid; }
+    .grupo-cab { display: flex; gap: 60px; font-size: 11px; margin-bottom: 2px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      border: 1px solid #000;
+      padding: 1px 3px;
+      vertical-align: middle;
+      font-size: 8.5px;
+      height: 11px;
     }
-    tr.totais td { font-weight: 700; background: #eee; }
-    .resumo {
+    th { text-align: center; font-weight: 700; }
+    td.c { text-align: center; white-space: nowrap; }
+    td.flag, th.flag { text-align: center; width: 14px; }
+    td.nome { white-space: nowrap; }
+    td.obs { font-size: 8px; }
+    .grupo-total { text-align: right; font-size: 9px; margin-top: 2px; }
+    .resumo { margin-top: 10px; page-break-inside: avoid; break-inside: avoid; }
+    .resumo table { width: auto; min-width: 280px; }
+    .resumo td.num { text-align: center; }
+    .rodape {
       margin-top: 10px;
       display: flex;
-      gap: 24px;
-      align-items: flex-start;
+      justify-content: space-between;
+      font-size: 9px;
+      border-top: 1px solid #000;
+      padding-top: 3px;
     }
-    .resumo table { width: auto; min-width: 280px; }
-    .no-print { margin-bottom: 8px; }
     @media print {
       .no-print { display: none !important; }
       body { padding: 0; }
+      .rodape { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; }
+      body { padding-bottom: 18px; }
     }
   </style>
 </head>
@@ -76,120 +61,107 @@
     <button onclick="window.close()" style="margin-left:6px">Fechar</button>
   </div>
 
-  <div class="head-top">
-    <span>Período: {{ r.data_de_label }}{% if not r.periodo_unico %} a {{ r.data_ate_label }}{% endif %}</span>
-    <span>Data/hora relatório: {{ r.data_hora_relatorio }}</span>
-  </div>
-  <h1>São Geraldo Refeições e Alimentos — MAPA DA NUTRIÇÃO</h1>
+  <h1>SERVIÇO DE NUTRIÇÃO - {{ r.empresa }}</h1>
+  {% if r.nutricionista or r.clinica %}
   <div class="filtros">
-    <strong>Clínica:</strong> {{ r.clinica_label }}
+    {% if r.nutricionista %}<strong>Nutricionista:</strong> {{ r.nutricionista }}{% endif %}
+    {% if r.nutricionista and r.clinica %}&nbsp;|&nbsp;{% endif %}
+    {% if r.clinica %}<strong>Clínica:</strong> {{ r.clinica }}{% endif %}
   </div>
+  {% endif %}
 
-  <table>
-    <thead>
-      <tr>
-        {% if not r.periodo_unico %}<th>Data</th>{% endif %}
-        <th>Admissão</th>
-        <th>Leito</th>
-        <th>Prontuário</th>
-        <th>Nome</th>
-        <th>Idade</th>
-        <th>Diagnóstico</th>
-        <th>Dieta</th>
-        <th class="flag">I</th>
-        <th>Obs</th>
-        <th class="flag">D</th>
-        <th class="flag">C</th>
-        <th class="flag">A</th>
-        <th class="flag">M</th>
-        <th class="flag">J</th>
-        <th class="flag">C</th>
-        <th>Saída</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% set ns = namespace(last='') %}
-      {% for row in r.linhas %}
-        {% set chave = row.data ~ '|' ~ row.clinica %}
-        {% if chave != ns.last %}
-          {% set ns.last = chave %}
-          <tr class="grupo">
-            <td colspan="{% if r.periodo_unico %}16{% else %}17{% endif %}">
-              {% if not r.periodo_unico %}{{ row.data_label }} — {% endif %}{{ row.clinica or 'Sem clínica' }}
-            </td>
-          </tr>
-        {% endif %}
+  {% for g in r.grupos %}
+  <div class="grupo">
+    <div class="grupo-cab">
+      <span>Data Refeição: {{ g.data_curta }}</span>
+      <span>Clínica/Enfermaria: {{ g.setor }}</span>
+    </div>
+    <table>
+      <thead>
         <tr>
-          {% if not r.periodo_unico %}<td>{{ row.data_label }}</td>{% endif %}
-          <td>{{ row.admissao }}</td>
-          <td>{{ row.leito }}</td>
-          <td>{{ row.prontuario }}</td>
+          <th>Adm</th>
+          <th>Leito</th>
+          <th>Prontuário</th>
+          <th>Nome</th>
+          <th>Idade</th>
+          <th>Diagnóstico</th>
+          <th>Dieta</th>
+          <th>OBS</th>
+          <th class="flag">I</th>
+          <th class="flag">D</th>
+          <th class="flag">C</th>
+          <th class="flag">A</th>
+          <th class="flag">M</th>
+          <th class="flag">J</th>
+          <th class="flag">C</th>
+          <th>Saída</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in g.linhas %}
+        {% if row.vago %}
+        <tr>
+          <td></td><td class="c">{{ row.leito }}</td>
+          <td></td><td></td><td></td><td></td><td></td><td></td>
+          <td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+        </tr>
+        {% else %}
+        <tr>
+          <td class="c">{{ row.admissao }}</td>
+          <td class="c">{{ row.leito }}</td>
+          <td class="c">{{ row.prontuario }}</td>
           <td class="nome">{{ row.nome }}</td>
-          <td class="num">{{ row.idade }}</td>
+          <td class="c">{{ row.idade }}</td>
           <td>{{ row.diagnostico }}</td>
           <td>{{ row.dieta }}</td>
+          <td class="obs">{{ row.obs }}</td>
           <td class="flag">{{ row.isolamento }}</td>
-          <td>{{ row.obs }}</td>
-          <td class="flag">{{ row.d }}</td>
-          <td class="flag">{{ row.c }}</td>
-          <td class="flag">{{ row.a }}</td>
-          <td class="flag">{{ row.m }}</td>
-          <td class="flag">{{ row.j }}</td>
-          <td class="flag">{{ row.ceia }}</td>
-          <td>{{ row.saida }}</td>
+          <td class="flag">{{ row.d or '-' }}</td>
+          <td class="flag">{{ row.c or '-' }}</td>
+          <td class="flag">{{ row.a or '-' }}</td>
+          <td class="flag">{{ row.m or '-' }}</td>
+          <td class="flag">{{ row.j or '-' }}</td>
+          <td class="flag">{{ row.ceia or '-' }}</td>
+          <td class="c">{{ row.saida }}{% if row.saida_hora %} {{ row.saida_hora }}hs{% endif %}</td>
         </tr>
-      {% else %}
-        <tr>
-          <td colspan="{% if r.periodo_unico %}16{% else %}17{% endif %}" style="text-align:center;padding:14px;">
-            Nenhum paciente no mapa para os filtros selecionados.
-          </td>
-        </tr>
-      {% endfor %}
-      {% if r.linhas %}
-      <tr class="totais">
-        <td colspan="{% if r.periodo_unico %}7{% else %}8{% endif %}" style="text-align:right">TOTAL DIETAS: {{ r.total_dietas }}</td>
-        <td class="flag"></td>
-        <td></td>
-        <td class="flag">{{ r.totais_refeicao.desjejum }}</td>
-        <td class="flag">{{ r.totais_refeicao.colacao }}</td>
-        <td class="flag">{{ r.totais_refeicao.almoco }}</td>
-        <td class="flag">{{ r.totais_refeicao.merenda }}</td>
-        <td class="flag">{{ r.totais_refeicao.jantar }}</td>
-        <td class="flag">{{ r.totais_refeicao.ceia }}</td>
-        <td></td>
-      </tr>
-      {% endif %}
-    </tbody>
-  </table>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="grupo-total">
+      Totalização das Dietas:&nbsp; D: {{ g.totais.desjejum }}&nbsp; Co: {{ g.totais.colacao }}&nbsp; A: {{ g.totais.almoco }}&nbsp; M: {{ g.totais.merenda }}&nbsp; J: {{ g.totais.jantar }}&nbsp; Ce: {{ g.totais.ceia }}
+    </div>
+  </div>
+  {% else %}
+  <p style="text-align:center;padding:14px;border:1px solid #000;">
+    {% if r.nutricionista %}Nenhuma clínica ligada a {{ r.nutricionista }} com pacientes ou leitos. Ligue as clínicas em Cadastro → Clínicas.{% else %}Nenhum paciente no mapa para os filtros selecionados.{% endif %}
+  </p>
+  {% endfor %}
 
   {% if r.soma_dietas %}
   <div class="resumo">
     <table>
       <thead>
-        <tr>
-          <th style="text-align:left">Soma total dietas</th>
-          <th>Qtd</th>
-        </tr>
+        <tr><th style="text-align:left">Soma total dietas</th><th>Qtd</th></tr>
       </thead>
       <tbody>
         {% for d in r.soma_dietas %}
-        <tr>
-          <td class="nome">{{ d.nome }}</td>
-          <td class="num">{{ d.qtd }}</td>
-        </tr>
+        <tr><td>{{ d.nome }}</td><td class="num">{{ d.qtd }}</td></tr>
         {% endfor %}
-        <tr class="totais">
-          <td class="nome">TOTAL</td>
-          <td class="num">{{ r.total_dietas }}</td>
-        </tr>
-        <tr class="totais">
-          <td class="nome">D / C / A / M / J / C</td>
+        <tr><td><strong>TOTAL</strong></td><td class="num"><strong>{{ r.total_dietas }}</strong></td></tr>
+        <tr>
+          <td><strong>D / Co / A / M / J / Ce</strong></td>
           <td class="num">{{ r.totais_refeicao.desjejum }} / {{ r.totais_refeicao.colacao }} / {{ r.totais_refeicao.almoco }} / {{ r.totais_refeicao.merenda }} / {{ r.totais_refeicao.jantar }} / {{ r.totais_refeicao.ceia }}</td>
         </tr>
       </tbody>
     </table>
   </div>
   {% endif %}
+
+  <div class="rodape">
+    <span>SISTEMA DE CONTROLE NUTRICIONAL - {{ r.emitido_em }}</span>
+    <span>{{ r.nutricionista }}</span>
+  </div>
 
   <script>
     window.addEventListener('load', function(){ setTimeout(function(){ window.print(); }, 350); });
