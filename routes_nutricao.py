@@ -130,7 +130,6 @@ from nutricao_service import (
     gerar_impressao_mapa_distribuicao,
     gerar_impressao_distribuicao_leitos,
     list_nutricionistas,
-    nomes_clinicas_do_nutricionista,
     list_tipos_refeicao_impressao,
     get_mapa_substituicoes,
     opcoes_itens_refeicao,
@@ -1355,6 +1354,17 @@ def api_mapa_get():
     })
 
 
+def _marcar_auditoria_mapa(mapa_id):
+    """Faz o log de auditoria desta gravação apontar para a linha do mapa.
+
+    É por ele que o mapa da nutrição sabe quais pacientes o nutricionista
+    incluiu, alterou, evoluiu ou avaliou.
+    """
+    if mapa_id:
+        g.audit_entidade = 'mapa'
+        g.audit_entidade_id = str(mapa_id)
+
+
 @nutricao.route('/nutricao/api/mapa/inserir', methods=['POST'])
 def api_mapa_inserir():
     """Insere paciente existente (ou atualiza cadastro) no mapa do dia."""
@@ -1458,6 +1468,7 @@ def api_mapa_inserir():
     db.session.flush()
     garantir_grupo_lancamento(linha)
     db.session.commit()
+    _marcar_auditoria_mapa(linha.id)
     return jsonify({'ok': True, 'linha': linha.to_dict(), 'paciente': p.to_dict()})
 
 
@@ -1837,15 +1848,6 @@ def _filtro_nome_imprimir(imprimir_por, filtro_id, filtro_nome):
     return filtro_nome
 
 
-def _nutricionista_id_valido(valor):
-    """Id do nutricionista só se estiver na lista de nutricionistas do cliente."""
-    try:
-        nid = int(valor)
-    except (TypeError, ValueError):
-        return None
-    return nid if any(n['id'] == nid for n in list_nutricionistas()) else None
-
-
 # ---- CLINICAS (página) ----
 @nutricao.route('/nutricao/clinicas')
 def clinicas():
@@ -1853,7 +1855,6 @@ def clinicas():
     return render_template(
         'nutricao_clinicas.html',
         clinicas=_list_clinicas_db(somente_ativas=False),
-        nutricionistas=list_nutricionistas(),
         **active('cadastro_clinicas')
     )
 
@@ -1872,7 +1873,6 @@ def api_clinicas():
             cliente_id=write_cliente_id(),
             nome=nome,
             centro_custo=(d.get('centro_custo') or '').strip() or None,
-            nutricionista_id=_nutricionista_id_valido(d.get('nutricionista_id')),
             ativo=bool(d.get('ativo', True)),
         )
         _tag_cliente(row)
@@ -1927,8 +1927,6 @@ def api_clinica_ops(cid):
         row.nome = nome
     if 'centro_custo' in d:
         row.centro_custo = (d.get('centro_custo') or '').strip() or None
-    if 'nutricionista_id' in d:
-        row.nutricionista_id = _nutricionista_id_valido(d.get('nutricionista_id'))
     if 'ativo' in d:
         row.ativo = bool(d.get('ativo'))
     db.session.commit()
@@ -5191,6 +5189,7 @@ def api_analise_salvar():
         d.setdefault('idade', ctx.get('idade'))
         d.setdefault('dieta', ctx.get('dieta'))
     row = salvar_avaliacao(d, data_ref, ctx)
+    _marcar_auditoria_mapa(ctx.get('mapa_id'))
     return jsonify({'ok': True, 'avaliacao': avaliacao_dict(row, ctx)})
 
 
@@ -5228,6 +5227,7 @@ def api_evolucao_salvar():
     if not ctx:
         return jsonify({'ok': False, 'error': 'Selecione um paciente do mapa'}), 400
     item = salvar_evolucao(d, data_ref, ctx)
+    _marcar_auditoria_mapa(ctx.get('mapa_id'))
     return jsonify({'ok': True, 'evolucao': item})
 
 

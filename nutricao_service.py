@@ -397,15 +397,21 @@ def list_clinicas(somente_ativas=False):
     return [c.to_dict() for c in q.order_by(NutClinica.nome).all()]
 
 
+def _setor_nutricionista_clinica(valor):
+    import unicodedata
+    s = ''.join(
+        c for c in unicodedata.normalize('NFKD', (valor or '').lower())
+        if not unicodedata.combining(c)
+    ).strip()
+    return s.startswith('nutricionista clinica')
+
+
 def list_nutricionistas():
-    """Usuários ativos do setor Nutricionista (UAN ou Clínica) do cliente atual."""
+    """Usuários ativos com setor (nutrição) Nutricionista Clínica, do cliente atual."""
     from models import Usuario
     q = Usuario.query.filter(
         Usuario.ativo.is_(True),
-        db.or_(
-            Usuario.setor_nutricao.ilike('nutricionista%'),
-            db.func.lower(Usuario.tipo) == 'nutricionista',
-        ),
+        Usuario.setor_nutricao.ilike('nutricionista%'),
     )
     cid = current_cliente_id()
     if cid is not None:
@@ -417,19 +423,71 @@ def list_nutricionistas():
     return [
         {'id': u.id, 'nome': u.nome or u.usuario or f'Usuário {u.id}'}
         for u in q.order_by(Usuario.nome).all()
+        if _setor_nutricionista_clinica(u.setor_nutricao)
     ]
 
 
-def nomes_clinicas_do_nutricionista(nutricionista_id):
-    """Nomes das clínicas ativas sob responsabilidade do nutricionista."""
-    if not nutricionista_id:
-        return []
-    return [
-        c.nome for c in
-        _q(NutClinica).filter_by(nutricionista_id=int(nutricionista_id), ativo=True)
-        .order_by(NutClinica.nome).all()
-        if (c.nome or '').strip()
-    ]
+# Gravações da nutrição que contam como atendimento do paciente
+_ATENDIMENTO_CAMINHOS = (
+    '/nutricao/api/mapa/',
+    '/nutricao/api/evolucao',
+    '/nutricao/api/analise-nutricional',
+)
+
+
+def atendimentos_do_nutricionista(usuario_id, desde):
+    """Quando o usuário incluiu, alterou, evoluiu ou avaliou cada paciente.
+
+    Lê o log de auditoria (toda gravação fica lá com o usuário). Devolve
+    ({paciente_id: último datetime}, {mapa_id: último datetime}); o segundo
+    cobre linhas do mapa sem paciente cadastrado.
+    """
+    import re
+    from datetime import datetime as _dt
+    from models_audit import AuditLog
+
+    if not usuario_id:
+        return {}, {}
+    q = AuditLog.query.filter(
+        AuditLog.usuario_id == int(usuario_id),
+        AuditLog.modulo == 'nutricao',
+        AuditLog.sucesso.is_(True),
+        AuditLog.data_hora >= _dt.combine(desde, _dt.min.time()),
+        db.or_(*[AuditLog.caminho.like(c + '%') for c in _ATENDIMENTO_CAMINHOS]),
+    )
+    por_mapa = {}
+    por_paciente = {}
+    re_mapa = re.compile(r'"mapa_id"\s*:\s*"?(\d+)')
+    re_pac = re.compile(r'"paciente_id"\s*:\s*"?(\d+)')
+    for log in q.all():
+        caminho = log.caminho or ''
+        if caminho.startswith('/nutricao/api/mapa/avisos-alta'):
+            continue
+        quando = log.data_hora
+        det = log.detalhe or ''
+        mid = (log.entidade_id or '').strip()
+        if not mid.isdigit():
+            m = re_mapa.search(det)
+            mid = m.group(1) if m else ''
+        if mid.isdigit():
+            k = int(mid)
+            if quando > por_mapa.get(k, _dt.min):
+                por_mapa[k] = quando
+        m = re_pac.search(det)
+        if m:
+            k = int(m.group(1))
+            if quando > por_paciente.get(k, _dt.min):
+                por_paciente[k] = quando
+    if por_mapa:
+        ids = list(por_mapa)
+        for i in range(0, len(ids), 500):
+            for mid, pid in (
+                db.session.query(NutMapaRefeicao.id, NutMapaRefeicao.paciente_id)
+                .filter(NutMapaRefeicao.id.in_(ids[i:i + 500])).all()
+            ):
+                if pid and por_mapa[mid] > por_paciente.get(pid, _dt.min):
+                    por_paciente[pid] = por_mapa[mid]
+    return por_paciente, por_mapa
 
 
 def list_grupos_clinica(somente_ativos=False, include_clinicas=False):
@@ -607,11 +665,6 @@ def _ensure_nutricao_columns(force=False):
     try:
         insp = inspect(db.engine)
         tables = set(insp.get_table_names())
-        if 'nut_clinicas' in tables:
-            cols = {c['name'] for c in insp.get_columns('nut_clinicas')}
-            if 'nutricionista_id' not in cols:
-                db.session.execute(text('ALTER TABLE nut_clinicas ADD COLUMN nutricionista_id INTEGER NULL'))
-                db.session.commit()
         if 'nut_enfermarias' in tables:
             cols = {c['name'] for c in insp.get_columns('nut_enfermarias')}
             if 'nutriz' not in cols:
@@ -9259,7 +9312,28 @@ def _ordem_leito(valor):
     return (int(num) if num else 10 ** 9, s.upper())
 
 
-def _grupos_mapa_com_leitos_vagos(linhas, data_de, data_ate, nome_cli='', clinicas_nutri=None):
+def _linhas_atendidas(rows, nutricionista_id, data_de):
+    """Só as linhas de pacientes que o nutricionista atendeu nesta internação.
+
+    Conta inclusão, alteração, evolução ou avaliação feita por ele desde a
+    admissão do paciente (sem admissão: últimos 30 dias).
+    """
+    from datetime import timedelta
+    adms = [r.adm for r in rows if r.adm]
+    desde = min(adms + [data_de - timedelta(days=30)])
+    por_paciente, por_mapa = atendimentos_do_nutricionista(nutricionista_id, desde)
+    saida = []
+    for row in rows:
+        inicio = row.adm or (data_de - timedelta(days=30))
+        quando = por_paciente.get(row.paciente_id) if row.paciente_id else None
+        if quando is None:
+            quando = por_mapa.get(row.id)
+        if quando is not None and quando.date() >= inicio - timedelta(days=1):
+            saida.append(row)
+    return saida
+
+
+def _grupos_mapa_com_leitos_vagos(linhas, data_de, data_ate, nome_cli='', com_vagos=True):
     """Agrupa as linhas por data + clínica/enfermaria e encaixa os leitos vagos."""
     from datetime import timedelta
     from collections import OrderedDict
@@ -9267,10 +9341,8 @@ def _grupos_mapa_com_leitos_vagos(linhas, data_de, data_ate, nome_cli='', clinic
     q_cli = _q(NutClinica).filter_by(ativo=True)
     if nome_cli:
         q_cli = q_cli.filter(db.func.upper(NutClinica.nome) == nome_cli.upper())
-    if clinicas_nutri is not None:
-        q_cli = q_cli.filter(db.func.upper(NutClinica.nome).in_(list(clinicas_nutri) or ['']))
     cadastro = []  # (clínica, enfermaria, [rótulos de leito])
-    for cli in q_cli.order_by(NutClinica.nome).all():
+    for cli in (q_cli.order_by(NutClinica.nome).all() if com_vagos else []):
         for enf in sorted(cli.enfermarias or [], key=lambda e: (e.nome or '').upper()):
             if not getattr(enf, 'ativo', True):
                 continue
@@ -9349,13 +9421,10 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None, nutrici
     if nome_cli == '__todas__':
         nome_cli = ''
     nutricionista_nome = ''
-    clinicas_nutri = None
     if nutricionista_id:
         from models import Usuario
         u = db.session.get(Usuario, int(nutricionista_id))
         nutricionista_nome = (u.nome if u else '') or ''
-        clinicas_nutri = {n.upper() for n in nomes_clinicas_do_nutricionista(nutricionista_id)}
-        q = q.filter(db.func.upper(NutMapaRefeicao.clinica).in_(list(clinicas_nutri) or ['']))
     if nome_cli:
         q = q.filter(db.func.upper(NutMapaRefeicao.clinica) == nome_cli.upper())
     rows = q.order_by(
@@ -9372,6 +9441,9 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None, nutrici
         'merenda': 0, 'jantar': 0, 'ceia': 0,
     }
     dietas = {}
+    if nutricionista_id:
+        rows = _linhas_atendidas(rows, nutricionista_id, data_de)
+
     for row in rows:
         if not (row.nome or '').strip() and not (row.leito or '').strip():
             continue
@@ -9419,7 +9491,8 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None, nutrici
 
     grupos = _grupos_mapa_com_leitos_vagos(
         linhas, data_de, data_ate,
-        nome_cli=nome_cli, clinicas_nutri=clinicas_nutri,
+        nome_cli=nome_cli,
+        com_vagos=not nutricionista_id,
     )
 
     soma_dietas = [

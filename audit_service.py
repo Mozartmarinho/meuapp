@@ -244,11 +244,13 @@ def log_from_request(req: Request, resp: Response):
     if path == LEITURA_PATH and not detalhe:
         detalhe = 'leitura de balança'
 
+    # A rota pode indicar a entidade quando o caminho não traz o id (ex.: a
+    # linha do mapa de uma evolução), via g.audit_entidade / g.audit_entidade_id.
     registrar_auditoria(
         acao=_acao_de_metodo(req.method, path),
         modulo=_modulo_de_path(path),
-        entidade=_entidade_de_path(path),
-        entidade_id=_entidade_id_de_path(path),
+        entidade=getattr(g, 'audit_entidade', None) or _entidade_de_path(path),
+        entidade_id=getattr(g, 'audit_entidade_id', None) or _entidade_id_de_path(path),
         detalhe=detalhe,
         metodo=req.method,
         caminho=path,

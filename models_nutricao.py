@@ -42,9 +42,6 @@ class NutClinica(db.Model):
     cliente_id = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=True, index=True)
     nome = db.Column(db.String(160), nullable=False)
     centro_custo = db.Column(db.String(50))
-    # Nutricionista responsável (usuário do sistema): filtro do mapa da nutrição
-    nutricionista_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True, index=True)
-    nutricionista = db.relationship('Usuario', lazy='select', foreign_keys=[nutricionista_id])
     ativo = db.Column(db.Boolean, default=True)
     data_criacao = db.Column(db.DateTime, default=datetime.utcnow)
     enfermarias = db.relationship(
@@ -60,8 +57,6 @@ class NutClinica(db.Model):
             'id': self.id,
             'nome': self.nome,
             'centro_custo': self.centro_custo or '',
-            'nutricionista_id': self.nutricionista_id,
-            'nutricionista_nome': (self.nutricionista.nome if self.nutricionista else '') or '',
             'ativo': bool(self.ativo),
         }
         if include_enfermarias:

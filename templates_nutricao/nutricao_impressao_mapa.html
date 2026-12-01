@@ -27,7 +27,7 @@
   <section class="imp-card">
     <header class="imp-card-head">
       <h2>Nutricionista</h2>
-      <span>Só as clínicas sob responsabilidade dele(a)</span>
+      <span>Só os pacientes que ele(a) incluiu, alterou, evoluiu ou avaliou</span>
     </header>
     {% if nutricionistas %}
     <input class="form-control imp-busca" type="search" placeholder="Buscar nutricionista" data-chips="boxNutri">
@@ -38,7 +38,7 @@
       {% endfor %}
     </div>
     {% else %}
-    <p class="imp-vazio">Nenhum usuário com setor Nutricionista. Cadastre em Usuários e ligue cada clínica ao seu nutricionista em Cadastro → Clínicas.</p>
+    <p class="imp-vazio">Nenhum usuário com setor (nutrição) Nutricionista Clínica. Defina o setor no cadastro de acesso do usuário.</p>
     {% endif %}
   </section>
 
@@ -51,7 +51,7 @@
     <div class="imp-chips" id="boxClinica">
       <label><input type="radio" name="clinica" value="" checked> Todas</label>
       {% for c in clinicas or [] %}
-      <label data-nutri="{{ c.nutricionista_id or '' }}"><input type="radio" name="clinica" value="{{ c.nome }}"> {{ c.nome }}</label>
+      <label><input type="radio" name="clinica" value="{{ c.nome }}"> {{ c.nome }}</label>
       {% endfor %}
     </div>
   </section>
@@ -67,7 +67,6 @@
 </div>
 
 <style>
-.imp-chips label.imp-oculto-nutri { display: none; }
 .imp-vazio { font-size: 0.76rem; color: #6B7280; margin: 0; }
 </style>
 
@@ -75,19 +74,6 @@
 function nutriAtual(){
   return document.querySelector('input[name="nutricionista"]:checked')?.value || '';
 }
-
-// Com nutricionista escolhido, a lista de clínicas mostra só as dele(a)
-function aplicarNutri(){
-  const n = nutriAtual();
-  document.querySelectorAll('#boxClinica label[data-nutri]').forEach(lb => {
-    const ok = !n || lb.dataset.nutri === n;
-    lb.classList.toggle('imp-oculto-nutri', !ok);
-    if (!ok && lb.querySelector('input').checked){
-      document.querySelector('#boxClinica input[name="clinica"][value=""]').checked = true;
-    }
-  });
-}
-document.querySelectorAll('input[name="nutricionista"]').forEach(el => el.addEventListener('change', aplicarNutri));
 
 function imprimirMapa(){
   const de = document.getElementById('fDe').value;
