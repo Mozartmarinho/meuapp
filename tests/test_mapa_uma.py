@@ -255,6 +255,21 @@ class MapaUmaTest(unittest.TestCase):
         self.assertNotIn('PACIENTE FECHADO', html)
         self.assertIn('Sis.', html)
 
+    def test_impressao_todos_junta_categorias_com_dados(self):
+        from flask import render_template
+        rels = [
+            totalizar_mapa_uma(date.today(), categoria=c, sistema='ambos')
+            for c in ('enteral', 'suplementos', 'formula_infantil', 'lve')
+        ]
+        rels = [r for r in rels if any(g.get('linhas') for g in r['grupos'])]
+        with self.app.test_request_context():
+            html = render_template('nutricao_relatorio_mapa_uma_print.html', relatorios=rels, r=rels[0])
+        self.assertIn('MAPA DE ENTERAL', html)
+        self.assertIn('MAPA DE SUPLEMENTOS', html)
+        self.assertIn('MAPA DE FÓRMULAS INFANTIS', html)
+        self.assertNotIn('MAPA DE LVE', html)
+        self.assertIn('@page grade', html)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -4793,18 +4793,31 @@ def relatorio_mapa_uma_imprimir():
         except (TypeError, ValueError):
             amostra = 50.0
 
-    relatorio = totalizar_mapa_uma(
-        data_ref=data_ref,
-        categoria=categoria,
-        imprimir_por=imprimir_por,
-        filtro_id=filtro_id,
-        filtro_nome=filtro_nome,
-        amostra=amostra,
-        **_opcoes_mapa_uma(request.args),
-    )
+    if categoria == 'todos':
+        categorias = ['enteral', 'suplementos', 'formula_infantil', 'lve']
+    else:
+        categorias = [categoria]
+    opcoes = _opcoes_mapa_uma(request.args)
+    relatorios = [
+        totalizar_mapa_uma(
+            data_ref=data_ref,
+            categoria=cat,
+            imprimir_por=imprimir_por,
+            filtro_id=filtro_id,
+            filtro_nome=filtro_nome,
+            amostra=amostra,
+            **opcoes,
+        )
+        for cat in categorias
+    ]
+    if len(relatorios) > 1:
+        # "Todos": só sai o mapa das categorias que têm paciente no dia.
+        com_dados = [r for r in relatorios if any(g.get('linhas') for g in r.get('grupos') or [])]
+        relatorios = com_dados or relatorios[:1]
     return render_template(
         'nutricao_relatorio_mapa_uma_print.html',
-        r=relatorio,
+        relatorios=relatorios,
+        r=relatorios[0],
         **active('relatorio_mapa_uma')
     )
 
