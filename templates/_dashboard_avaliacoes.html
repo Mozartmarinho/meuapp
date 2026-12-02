@@ -40,8 +40,35 @@
     <div class="mdk-card mdk-av-grafico">
         <h3>Gráfico das avaliações</h3>
         <div class="mdk-av-chart-row">
-            <div class="mdk-av-media-box">
+            {% set av_cores = {1: '#c0392b', 2: '#e67e22', 3: '#d4a017', 4: '#1a9e86', 5: '#1e8449'} %}
+            {% set av_media = avaliacoes.media %}
+            {% set av_nota = (av_media|round|int) if av_media is not none else none %}
+            {% set av_faixa = (avaliacoes.faixas|selectattr('nota', 'equalto', av_nota)|first) if av_nota else none %}
+            {% set av_ang = ((av_media - 1) / 4 * 180) if av_media is not none else 0 %}
+            <div class="mdk-av-media-box mdk-gauge{% if av_media is none %} is-vazio{% endif %}">
+                <span class="mdk-gauge-titulo">Qualidade do atendimento</span>
+                <svg class="mdk-gauge-svg" viewBox="0 0 220 122" role="img"
+                     aria-label="Medidor da qualidade do atendimento: média {{ avaliacoes.media_txt }} de 5">
+                    {% for nota in range(1, 6) %}
+                    <path d="M 30 105 A 80 80 0 0 1 190 105" pathLength="180" fill="none"
+                          stroke="{{ av_cores[nota] }}" stroke-width="14" stroke-linecap="round"
+                          stroke-dasharray="22 400" stroke-dashoffset="{{ -(36 * (nota - 1) + 7) }}"
+                          class="mdk-gauge-seg{% if av_nota == nota %} is-atual{% endif %}"/>
+                    {% endfor %}
+                    {% if av_media is not none %}
+                    <g class="mdk-gauge-needle" style="--mdk-gauge-ang: {{ '%.1f'|format(av_ang) }}deg">
+                        <polygon points="110,100.5 40,105 110,109.5" fill="#16324f"/>
+                    </g>
+                    {% endif %}
+                    <circle cx="110" cy="105" r="9" fill="#16324f"/>
+                    <circle cx="110" cy="105" r="4" fill="#fff"/>
+                    <text x="30" y="121" text-anchor="middle" class="mdk-gauge-extremo">1</text>
+                    <text x="190" y="121" text-anchor="middle" class="mdk-gauge-extremo">5</text>
+                </svg>
                 <b>{{ avaliacoes.media_txt }}</b>
+                <span class="mdk-gauge-rotulo" {% if av_faixa %}style="color: {{ av_cores[av_nota] }}"{% endif %}>
+                    {{ av_faixa.rotulo if av_faixa else 'sem avaliações' }}
+                </span>
                 <span>média do período</span>
             </div>
             <div class="mdk-av-chart">
