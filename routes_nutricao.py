@@ -128,6 +128,8 @@ from nutricao_service import (
     gerar_impressao_etiquetas,
     gerar_impressao_mapa,
     gerar_impressao_mapa_distribuicao,
+    gerar_impressao_distribuicao_leitos,
+    list_nutricionistas,
     list_tipos_refeicao_impressao,
     get_mapa_substituicoes,
     opcoes_itens_refeicao,
@@ -1352,6 +1354,17 @@ def api_mapa_get():
     })
 
 
+def _marcar_auditoria_mapa(mapa_id):
+    """Faz o log de auditoria desta gravação apontar para a linha do mapa.
+
+    É por ele que o mapa da nutrição sabe quais pacientes o nutricionista
+    incluiu, alterou, evoluiu ou avaliou.
+    """
+    if mapa_id:
+        g.audit_entidade = 'mapa'
+        g.audit_entidade_id = str(mapa_id)
+
+
 @nutricao.route('/nutricao/api/mapa/inserir', methods=['POST'])
 def api_mapa_inserir():
     """Insere paciente existente (ou atualiza cadastro) no mapa do dia."""
@@ -1455,6 +1468,7 @@ def api_mapa_inserir():
     db.session.flush()
     garantir_grupo_lancamento(linha)
     db.session.commit()
+    _marcar_auditoria_mapa(linha.id)
     return jsonify({'ok': True, 'linha': linha.to_dict(), 'paciente': p.to_dict()})
 
 
@@ -4100,6 +4114,7 @@ def impressao_mapa():
     return render_template(
         'nutricao_impressao_mapa.html',
         clinicas=_list_clinicas_db(somente_ativas=True),
+        nutricionistas=list_nutricionistas(),
         data_padrao=date.today().isoformat(),
         **active('impressao_mapa')
     )
@@ -4115,6 +4130,7 @@ def impressao_mapa_imprimir():
         data_de=data_de,
         data_ate=data_ate,
         clinica_nome=clinica or None,
+        nutricionista_id=request.args.get('nutricionista', type=int),
     )
     return render_template(
         'nutricao_impressao_mapa_print.html',
@@ -4146,6 +4162,19 @@ def impressao_mapa_distribuicao_imprimir():
         unica = (request.args.get('clinicas') or '').strip()
         if unica:
             clinicas = [p.strip() for p in unica.split(',') if p.strip()]
+    modelo = (request.args.get('modelo') or 'lista').strip()
+    if modelo in ('copeira', 'producao'):
+        rel = gerar_impressao_distribuicao_leitos(
+            data_ref=data_de,
+            clinica_nomes=clinicas or None,
+            tipo_refeicao=tipo,
+            modelo=modelo,
+        )
+        return render_template(
+            'nutricao_impressao_distribuicao_leitos_print.html',
+            r=rel,
+            **active('impressao_mapa_distribuicao')
+        )
     rel = gerar_impressao_mapa_distribuicao(
         data_de=data_de,
         data_ate=data_ate,
@@ -4793,18 +4822,31 @@ def relatorio_mapa_uma_imprimir():
         except (TypeError, ValueError):
             amostra = 50.0
 
-    relatorio = totalizar_mapa_uma(
-        data_ref=data_ref,
-        categoria=categoria,
-        imprimir_por=imprimir_por,
-        filtro_id=filtro_id,
-        filtro_nome=filtro_nome,
-        amostra=amostra,
-        **_opcoes_mapa_uma(request.args),
-    )
+    if categoria == 'todos':
+        categorias = ['enteral', 'suplementos', 'formula_infantil', 'lve']
+    else:
+        categorias = [categoria]
+    opcoes = _opcoes_mapa_uma(request.args)
+    relatorios = [
+        totalizar_mapa_uma(
+            data_ref=data_ref,
+            categoria=cat,
+            imprimir_por=imprimir_por,
+            filtro_id=filtro_id,
+            filtro_nome=filtro_nome,
+            amostra=amostra,
+            **opcoes,
+        )
+        for cat in categorias
+    ]
+    if len(relatorios) > 1:
+        # "Todos": só sai o mapa das categorias que têm paciente no dia.
+        com_dados = [r for r in relatorios if any(g.get('linhas') for g in r.get('grupos') or [])]
+        relatorios = com_dados or relatorios[:1]
     return render_template(
         'nutricao_relatorio_mapa_uma_print.html',
-        r=relatorio,
+        relatorios=relatorios,
+        r=relatorios[0],
         **active('relatorio_mapa_uma')
     )
 
@@ -5147,6 +5189,7 @@ def api_analise_salvar():
         d.setdefault('idade', ctx.get('idade'))
         d.setdefault('dieta', ctx.get('dieta'))
     row = salvar_avaliacao(d, data_ref, ctx)
+    _marcar_auditoria_mapa(ctx.get('mapa_id'))
     return jsonify({'ok': True, 'avaliacao': avaliacao_dict(row, ctx)})
 
 
@@ -5184,6 +5227,7 @@ def api_evolucao_salvar():
     if not ctx:
         return jsonify({'ok': False, 'error': 'Selecione um paciente do mapa'}), 400
     item = salvar_evolucao(d, data_ref, ctx)
+    _marcar_auditoria_mapa(ctx.get('mapa_id'))
     return jsonify({'ok': True, 'evolucao': item})
 
 

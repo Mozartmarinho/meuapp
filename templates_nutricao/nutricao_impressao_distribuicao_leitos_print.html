@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Distribuição ({{ 'copeira' if r.modelo == 'copeira' else 'produção' }}) — {{ r.data_label }}</title>
+  <style>
+    @page { margin: 8mm; size: A4 {{ 'portrait' if r.modelo == 'copeira' else 'landscape' }}; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      color: #000;
+      margin: 0;
+      padding: 10px 14px 20px;
+      font-size: 10px;
+    }
+    .no-print { margin-bottom: 8px; }
+    .vazio { text-align: center; padding: 18px; border: 1px solid #000; }
+
+    /* Copeira: um bloco por leito */
+    .cop-head {
+      font-size: 11px;
+      font-weight: 700;
+      border-bottom: 1px solid #000;
+      padding-bottom: 3px;
+      margin-bottom: 2px;
+    }
+    .cop-meta { font-size: 9px; margin-bottom: 4px; }
+    .cop-bloco {
+      border-bottom: 1px solid #000;
+      padding: 3px 0 4px;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .cop-l1, .cop-l2 { display: flex; gap: 14px; align-items: baseline; }
+    .cop-nome { font-weight: 700; font-size: 11px; width: 52%; }
+    .cop-pront { width: 18%; }
+    .cop-saida { margin-left: auto; font-weight: 700; }
+    .cop-setor { width: 38%; }
+    .cop-leito { width: 12%; font-weight: 700; }
+    .cop-dieta { font-weight: 700; }
+    .cop-obs { margin-top: 1px; white-space: pre-wrap; }
+    .cop-rodape {
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+    }
+
+    /* Produção: tabela por clínica/enfermaria */
+    .prod-titulo { text-align: center; font-size: 14px; margin: 4px 0 10px; }
+    .prod-grupo { margin-bottom: 14px; page-break-inside: avoid; break-inside: avoid; }
+    .prod-cab { font-size: 12px; margin-bottom: 3px; display: flex; gap: 40px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #000; padding: 1px 4px; font-size: 9px; height: 12px; }
+    th { font-weight: 700; text-align: center; }
+    td.leito { text-align: center; width: 40px; }
+    td.nome { width: 22%; white-space: nowrap; }
+    td.dieta { width: 18%; white-space: nowrap; }
+    td.marca { color: #555; }
+    .prod-total { font-size: 9px; margin-top: 2px; }
+    .prod-rodape { margin-top: 10px; font-size: 9px; display: flex; justify-content: space-between; }
+
+    @media print {
+      .no-print { display: none !important; }
+      body { padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <button onclick="window.print()">Imprimir</button>
+    <button onclick="window.close()" style="margin-left:6px">Fechar</button>
+  </div>
+
+{% if r.modelo == 'copeira' %}
+  <div class="cop-head">SERVIÇO DE NUTRIÇÃO - {{ r.empresa }} - {{ r.titulo }}</div>
+  <div class="cop-meta">Data da refeição: {{ r.data_label }} &nbsp;|&nbsp; Clínica{{ 's' if r.clinicas|length != 1 else '' }}: {{ r.clinica_label }}</div>
+  {% for g in r.grupos %}
+    {% for l in g.linhas %}
+    <div class="cop-bloco">
+      <div class="cop-l1">
+        <span class="cop-nome">{{ l.nome }}</span>
+        <span class="cop-pront">{{ l.prontuario }}</span>
+        {% if l.saida %}<span class="cop-saida">Saída: {{ l.saida }}</span>{% endif %}
+      </div>
+      <div class="cop-l2">
+        <span class="cop-setor">S:{{ g.setor }}</span>
+        <span class="cop-leito">L: {{ l.leito }}</span>
+        <span>Dieta: <span class="cop-dieta">{{ l.dieta }}</span></span>
+      </div>
+      <div class="cop-obs">Obs.{{ l.obs }}</div>
+    </div>
+    {% endfor %}
+  {% else %}
+    <p class="vazio">Nenhum leito cadastrado para as clínicas selecionadas.</p>
+  {% endfor %}
+  <div class="cop-rodape">
+    <span>SISTEMA DE CONTROLE NUTRICIONAL</span>
+    <span>Pacientes: {{ r.total_ocupados }} &nbsp;|&nbsp; Impressão: {{ r.emitido_em }}</span>
+  </div>
+
+{% else %}
+  <div class="prod-titulo">SERVIÇO DE NUTRIÇÃO - {{ r.empresa }}</div>
+  {% for g in r.grupos %}
+  <div class="prod-grupo">
+    <div class="prod-cab">
+      <span>Data da Refeição: {{ r.data_label }}</span>
+      <span>Clínica/Enfermaria: {{ g.setor }}</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Leito</th>
+          <th>Nome</th>
+          <th>Dieta</th>
+          <th>{{ r.tipo_label }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in g.linhas %}
+        <tr>
+          <td class="leito">{{ l.leito }}</td>
+          <td class="nome">{{ l.nome }}</td>
+          <td class="dieta">{{ 'N.C.' if l.vago else l.dieta }}</td>
+          <td class="marca">{% if not l.vago and not l.recebe %}Sem {{ r.tipo_label|lower }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="prod-total">Recebem {{ r.tipo_label|lower }}: {{ g.recebem }} de {{ g.ocupados }} paciente{{ 's' if g.ocupados != 1 else '' }}</div>
+  </div>
+  {% else %}
+    <p class="vazio">Nenhum leito cadastrado para as clínicas selecionadas.</p>
+  {% endfor %}
+  <div class="prod-rodape">
+    <span>N.C. = leito sem paciente no mapa</span>
+    <span>Total {{ r.tipo_label|lower }}: {{ r.total_recebem }} &nbsp;|&nbsp; Impressão: {{ r.emitido_em }}</span>
+  </div>
+{% endif %}
+
+  <script>
+    window.addEventListener('load', function(){ setTimeout(function(){ window.print(); }, 350); });
+  </script>
+</body>
+</html>

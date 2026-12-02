@@ -754,7 +754,18 @@ button.mdk-hbar:hover, button.mdk-hbar:focus-visible { background: #f4fbf9; outl
 .mdk-cal-day.is-sel i { color:#fff; }
 .mdk-avaliacoes { display: block; width: 100%; }
 .mdk-av-grafico { margin-bottom: 0.85rem; }
-.mdk-av-chart-row { display: grid; grid-template-columns: 7.5rem 1fr; gap: 1rem; align-items: center; }
+.mdk-av-chart-row { display: grid; grid-template-columns: 15rem 1fr; gap: 1rem; align-items: center; }
+.mdk-gauge .mdk-gauge-titulo { margin: 0 0 0.25rem; color: #334155; font-size: 0.78rem; }
+.mdk-gauge-svg { display: block; width: 100%; max-width: 15rem; margin: 0 auto; overflow: visible; }
+.mdk-gauge-seg { opacity: 0.55; }
+.mdk-gauge-seg.is-atual { opacity: 1; }
+.mdk-gauge.is-vazio .mdk-gauge-seg { opacity: 0.25; }
+.mdk-gauge-needle { transform-origin: 110px 105px; transform: rotate(var(--mdk-gauge-ang, 0deg)); animation: mdk-gauge-in 0.9s cubic-bezier(.2,.8,.3,1.15) both; }
+@keyframes mdk-gauge-in { from { transform: rotate(0deg); } }
+@media (prefers-reduced-motion: reduce) { .mdk-gauge-needle { animation: none; } }
+.mdk-gauge-extremo { font-size: 10px; font-weight: 700; fill: #94a3b8; }
+.mdk-gauge b { margin-top: 0.35rem; }
+.mdk-av-media-box .mdk-gauge-rotulo { margin-top: 0.15rem; font-size: 0.85rem; font-weight: 800; color: #6b7c8d; }
 .mdk-av-media-box { text-align: center; }
 .mdk-av-media-box b { display: block; font-size: 2rem; line-height: 1; color: #16324f; }
 .mdk-av-media-box span { display: block; margin-top: 0.3rem; color: #6b7c8d; font-size: 0.72rem; font-weight: 700; }

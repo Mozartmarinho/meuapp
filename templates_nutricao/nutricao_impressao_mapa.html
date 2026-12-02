@@ -26,6 +26,24 @@
 
   <section class="imp-card">
     <header class="imp-card-head">
+      <h2>Nutricionista</h2>
+      <span>Só os pacientes que ele(a) incluiu, alterou, evoluiu ou avaliou</span>
+    </header>
+    {% if nutricionistas %}
+    <input class="form-control imp-busca" type="search" placeholder="Buscar nutricionista" data-chips="boxNutri">
+    <div class="imp-chips" id="boxNutri">
+      <label><input type="radio" name="nutricionista" value="" checked> Todos</label>
+      {% for n in nutricionistas %}
+      <label><input type="radio" name="nutricionista" value="{{ n.id }}"> {{ n.nome }}</label>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="imp-vazio">Nenhum usuário com setor (nutrição) Nutricionista Clínica. Defina o setor no cadastro de acesso do usuário.</p>
+    {% endif %}
+  </section>
+
+  <section class="imp-card">
+    <header class="imp-card-head">
       <h2>Clínica</h2>
       <span>Uma clínica ou todas</span>
     </header>
@@ -48,7 +66,15 @@
   </div>
 </div>
 
+<style>
+.imp-vazio { font-size: 0.76rem; color: #6B7280; margin: 0; }
+</style>
+
 <script>
+function nutriAtual(){
+  return document.querySelector('input[name="nutricionista"]:checked')?.value || '';
+}
+
 function imprimirMapa(){
   const de = document.getElementById('fDe').value;
   const ate = document.getElementById('fAte').value;
@@ -63,6 +89,8 @@ function imprimirMapa(){
   const qs = new URLSearchParams({ data_de: de, data_ate: ate });
   const clinica = document.querySelector('input[name="clinica"]:checked')?.value || '';
   if (clinica) qs.set('clinica', clinica);
+  const nutri = nutriAtual();
+  if (nutri) qs.set('nutricionista', nutri);
   window.open('{{ url_for("nutricao.impressao_mapa_imprimir") }}?' + qs.toString(), '_blank');
 }
 </script>

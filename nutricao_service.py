@@ -397,6 +397,99 @@ def list_clinicas(somente_ativas=False):
     return [c.to_dict() for c in q.order_by(NutClinica.nome).all()]
 
 
+def _setor_nutricionista_clinica(valor):
+    import unicodedata
+    s = ''.join(
+        c for c in unicodedata.normalize('NFKD', (valor or '').lower())
+        if not unicodedata.combining(c)
+    ).strip()
+    return s.startswith('nutricionista clinica')
+
+
+def list_nutricionistas():
+    """Usuários ativos com setor (nutrição) Nutricionista Clínica, do cliente atual."""
+    from models import Usuario
+    q = Usuario.query.filter(
+        Usuario.ativo.is_(True),
+        Usuario.setor_nutricao.ilike('nutricionista%'),
+    )
+    cid = current_cliente_id()
+    if cid is not None:
+        q = q.filter(db.or_(
+            Usuario.cliente_id == cid,
+            Usuario.cliente_todos.is_(True),
+            Usuario.cliente_id.is_(None),
+        ))
+    return [
+        {'id': u.id, 'nome': u.nome or u.usuario or f'Usuário {u.id}'}
+        for u in q.order_by(Usuario.nome).all()
+        if _setor_nutricionista_clinica(u.setor_nutricao)
+    ]
+
+
+# Gravações da nutrição que contam como atendimento do paciente
+_ATENDIMENTO_CAMINHOS = (
+    '/nutricao/api/mapa/',
+    '/nutricao/api/evolucao',
+    '/nutricao/api/analise-nutricional',
+)
+
+
+def atendimentos_do_nutricionista(usuario_id, desde):
+    """Quando o usuário incluiu, alterou, evoluiu ou avaliou cada paciente.
+
+    Lê o log de auditoria (toda gravação fica lá com o usuário). Devolve
+    ({paciente_id: último datetime}, {mapa_id: último datetime}); o segundo
+    cobre linhas do mapa sem paciente cadastrado.
+    """
+    import re
+    from datetime import datetime as _dt
+    from models_audit import AuditLog
+
+    if not usuario_id:
+        return {}, {}
+    q = AuditLog.query.filter(
+        AuditLog.usuario_id == int(usuario_id),
+        AuditLog.modulo == 'nutricao',
+        AuditLog.sucesso.is_(True),
+        AuditLog.data_hora >= _dt.combine(desde, _dt.min.time()),
+        db.or_(*[AuditLog.caminho.like(c + '%') for c in _ATENDIMENTO_CAMINHOS]),
+    )
+    por_mapa = {}
+    por_paciente = {}
+    re_mapa = re.compile(r'"mapa_id"\s*:\s*"?(\d+)')
+    re_pac = re.compile(r'"paciente_id"\s*:\s*"?(\d+)')
+    for log in q.all():
+        caminho = log.caminho or ''
+        if caminho.startswith('/nutricao/api/mapa/avisos-alta'):
+            continue
+        quando = log.data_hora
+        det = log.detalhe or ''
+        mid = (log.entidade_id or '').strip()
+        if not mid.isdigit():
+            m = re_mapa.search(det)
+            mid = m.group(1) if m else ''
+        if mid.isdigit():
+            k = int(mid)
+            if quando > por_mapa.get(k, _dt.min):
+                por_mapa[k] = quando
+        m = re_pac.search(det)
+        if m:
+            k = int(m.group(1))
+            if quando > por_paciente.get(k, _dt.min):
+                por_paciente[k] = quando
+    if por_mapa:
+        ids = list(por_mapa)
+        for i in range(0, len(ids), 500):
+            for mid, pid in (
+                db.session.query(NutMapaRefeicao.id, NutMapaRefeicao.paciente_id)
+                .filter(NutMapaRefeicao.id.in_(ids[i:i + 500])).all()
+            ):
+                if pid and por_mapa[mid] > por_paciente.get(pid, _dt.min):
+                    por_paciente[pid] = por_mapa[mid]
+    return por_paciente, por_mapa
+
+
 def list_grupos_clinica(somente_ativos=False, include_clinicas=False):
     q = _q(NutGrupoClinica)
     if somente_ativos:
@@ -9213,8 +9306,105 @@ def _marca_isolamento(row):
     return any(chave in texto for chave in ('ISOLAMENTO', 'ISOLADO', 'ISOL.'))
 
 
-def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None):
-    """Relatório do mapa de produção: linhas do período com totais de dietas e refeições."""
+def _ordem_leito(valor):
+    s = str(valor or '').strip()
+    num = ''.join(ch for ch in s.split('—')[0] if ch.isdigit())
+    return (int(num) if num else 10 ** 9, s.upper())
+
+
+def _linhas_atendidas(rows, nutricionista_id, data_de):
+    """Só as linhas de pacientes que o nutricionista atendeu nesta internação.
+
+    Conta inclusão, alteração, evolução ou avaliação feita por ele desde a
+    admissão do paciente (sem admissão: últimos 30 dias).
+    """
+    from datetime import timedelta
+    adms = [r.adm for r in rows if r.adm]
+    desde = min(adms + [data_de - timedelta(days=30)])
+    por_paciente, por_mapa = atendimentos_do_nutricionista(nutricionista_id, desde)
+    saida = []
+    for row in rows:
+        inicio = row.adm or (data_de - timedelta(days=30))
+        quando = por_paciente.get(row.paciente_id) if row.paciente_id else None
+        if quando is None:
+            quando = por_mapa.get(row.id)
+        if quando is not None and quando.date() >= inicio - timedelta(days=1):
+            saida.append(row)
+    return saida
+
+
+def _grupos_mapa_com_leitos_vagos(linhas, data_de, data_ate, nome_cli='', com_vagos=True):
+    """Agrupa as linhas por data + clínica/enfermaria e encaixa os leitos vagos."""
+    from datetime import timedelta
+    from collections import OrderedDict
+
+    q_cli = _q(NutClinica).filter_by(ativo=True)
+    if nome_cli:
+        q_cli = q_cli.filter(db.func.upper(NutClinica.nome) == nome_cli.upper())
+    cadastro = []  # (clínica, enfermaria, [rótulos de leito])
+    for cli in (q_cli.order_by(NutClinica.nome).all() if com_vagos else []):
+        for enf in sorted(cli.enfermarias or [], key=lambda e: (e.nome or '').upper()):
+            if not getattr(enf, 'ativo', True):
+                continue
+            leitos = [
+                _rotulo_valor_leito(l)[1]
+                for l in NutLeito.query.filter_by(enfermaria_id=enf.id, ativo=True)
+                .order_by(NutLeito.numero, NutLeito.nome).all()
+            ]
+            cadastro.append((cli.nome or '', enf.nome or '', leitos))
+
+    grupos = OrderedDict()
+
+    def _grupo(data_iso, data_label, data_curta, clinica, enfermaria):
+        chave = (data_iso, (clinica or '').strip().upper(), (enfermaria or '').strip().upper())
+        if chave not in grupos:
+            setor = f'{clinica}-{enfermaria}' if enfermaria else (clinica or 'Sem clínica')
+            grupos[chave] = {
+                'data': data_iso, 'data_label': data_label, 'data_curta': data_curta,
+                'clinica': clinica, 'enfermaria': enfermaria, 'setor': setor,
+                'linhas': [],
+            }
+        return grupos[chave]
+
+    dia = data_de
+    while dia <= data_ate:
+        for clinica, enfermaria, _leitos in cadastro:
+            _grupo(dia.isoformat(), _fmt_data_br(dia), dia.strftime('%d/%m/%y'), clinica, enfermaria)
+        dia += timedelta(days=1)
+    for l in linhas:
+        _grupo(l['data'], l['data_label'], l['data_curta'], l['clinica'], l['enfermaria'])['linhas'].append(l)
+
+    leitos_por_setor = {
+        (c.strip().upper(), e.strip().upper()): leitos for c, e, leitos in cadastro
+    }
+    for (_data, cli_u, enf_u), g in grupos.items():
+        ocupados = set()
+        for l in g['linhas']:
+            ocupados |= _chaves_ocupacao_leito(l['leito'])
+        for rotulo in leitos_por_setor.get((cli_u, enf_u), []):
+            if _chaves_ocupacao_leito(rotulo) & ocupados:
+                continue
+            g['linhas'].append({'leito': rotulo, 'vago': True})
+        g['linhas'].sort(key=lambda l: _ordem_leito(l['leito']))
+        pacientes = [l for l in g['linhas'] if not l['vago']]
+        g['total'] = len(pacientes)
+        g['totais'] = {
+            chave: sum(1 for l in pacientes if l[campo])
+            for chave, campo in (
+                ('desjejum', 'd'), ('colacao', 'c'), ('almoco', 'a'),
+                ('merenda', 'm'), ('jantar', 'j'), ('ceia', 'ceia'),
+            )
+        }
+    return sorted(grupos.values(), key=lambda g: (g['data'], g['setor'].upper()))
+
+
+def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None, nutricionista_id=None):
+    """Relatório do mapa de produção: linhas do período com totais de dietas e refeições.
+
+    nutricionista_id restringe às clínicas sob responsabilidade dele. Além das
+    linhas, devolve grupos por data + clínica/enfermaria com os leitos vagos
+    do cadastro, no formato do mapa impresso da nutrição.
+    """
     data_de = data_de or date.today()
     data_ate = data_ate or data_de
     if data_ate < data_de:
@@ -9228,7 +9418,14 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None):
         NutMapaRefeicao,
     )
     nome_cli = (clinica_nome or '').strip()
-    if nome_cli and nome_cli != '__todas__':
+    if nome_cli == '__todas__':
+        nome_cli = ''
+    nutricionista_nome = ''
+    if nutricionista_id:
+        from models import Usuario
+        u = db.session.get(Usuario, int(nutricionista_id))
+        nutricionista_nome = (u.nome if u else '') or ''
+    if nome_cli:
         q = q.filter(db.func.upper(NutMapaRefeicao.clinica) == nome_cli.upper())
     rows = q.order_by(
         NutMapaRefeicao.data_refeicao,
@@ -9244,6 +9441,9 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None):
         'merenda': 0, 'jantar': 0, 'ceia': 0,
     }
     dietas = {}
+    if nutricionista_id:
+        rows = _linhas_atendidas(rows, nutricionista_id, data_de)
+
     for row in rows:
         if not (row.nome or '').strip() and not (row.leito or '').strip():
             continue
@@ -9260,9 +9460,13 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None):
                 totais_refeicao[chave] += 1
         dieta = (row.dieta or '').strip() or '(sem dieta)'
         dietas[dieta] = dietas.get(dieta, 0) + 1
+        hora_saida = ''
+        if row.data_saida and row.paciente is not None:
+            hora_saida = (row.paciente.hora_saida or '')[:5]
         linhas.append({
             'data': row.data_refeicao.isoformat() if row.data_refeicao else '',
             'data_label': _fmt_data_br(row.data_refeicao),
+            'data_curta': row.data_refeicao.strftime('%d/%m/%y') if row.data_refeicao else '',
             'clinica': row.clinica or '',
             'enfermaria': row.enfermaria or '',
             'admissao': _fmt_data_br(row.adm),
@@ -9281,7 +9485,15 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None):
             'j': _marca_x(fl['jantar']),
             'ceia': _marca_x(fl['ceia']),
             'saida': _fmt_data_br(row.data_saida),
+            'saida_hora': hora_saida,
+            'vago': False,
         })
+
+    grupos = _grupos_mapa_com_leitos_vagos(
+        linhas, data_de, data_ate,
+        nome_cli=nome_cli,
+        com_vagos=not nutricionista_id,
+    )
 
     soma_dietas = [
         {'nome': nome, 'qtd': qtd}
@@ -9293,10 +9505,15 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None):
         'data_de_label': _fmt_data_br(data_de),
         'data_ate_label': _fmt_data_br(data_ate),
         'periodo_unico': data_de == data_ate,
-        'clinica': nome_cli if nome_cli and nome_cli != '__todas__' else '',
-        'clinica_label': nome_cli if nome_cli and nome_cli != '__todas__' else 'Todas',
+        'clinica': nome_cli,
+        'clinica_label': nome_cli or 'Todas',
+        'nutricionista_id': int(nutricionista_id) if nutricionista_id else None,
+        'nutricionista': nutricionista_nome,
+        'empresa': EMPRESA_RELATORIOS,
         'data_hora_relatorio': fmt_brasilia(now_brasilia(), '%d/%m/%Y %H:%M'),
+        'emitido_em': fmt_brasilia(now_brasilia(), '%d/%m/%Y %H:%M:%S'),
         'linhas': linhas,
+        'grupos': grupos,
         'total_dietas': len(linhas),
         'soma_dietas': soma_dietas,
         'totais_refeicao': totais_refeicao,
@@ -9388,4 +9605,93 @@ def gerar_impressao_mapa_distribuicao(
         'data_hora_relatorio': fmt_brasilia(now_brasilia(), '%d/%m/%Y %H:%M'),
         'grupos': grupos,
         'total': sum(g['total'] for g in grupos),
+    }
+
+
+EMPRESA_RELATORIOS = 'São Geraldo Refeições e Alimentos'
+MODELOS_DISTRIBUICAO_LEITOS = {
+    'copeira': 'MAPA DE DISTRIBUIÇÃO',
+    'producao': 'MAPA DE DISTRIBUIÇÃO (PRODUÇÃO)',
+}
+
+
+def gerar_impressao_distribuicao_leitos(
+    data_ref=None,
+    clinica_nomes=None,
+    tipo_refeicao='desjejum',
+    modelo='copeira',
+):
+    """Distribuição leito a leito (copeira e produção).
+
+    Segue a grade de leitos cadastrados de cada clínica/enfermaria, com os
+    vagos também (a copeira passa por todos). Copeira: um bloco por leito com
+    nome, prontuário, saída, dieta e obs. Produção: tabela Leito/Nome/Dieta e
+    uma coluna da refeição escolhida para anotar.
+    """
+    data_ref = data_ref or date.today()
+    modelo = modelo if modelo in MODELOS_DISTRIBUICAO_LEITOS else 'copeira'
+    meal = tipo_refeicao_para_meal(tipo_refeicao) or 'desjejum'
+    flag = MEAL_FLAG_FIELD.get(meal) or 'fl_desjejum'
+    meal_label = MEAL_LABELS.get(meal, meal)
+
+    nomes_cli = []
+    if isinstance(clinica_nomes, str):
+        clinica_nomes = [clinica_nomes]
+    for nome in clinica_nomes or []:
+        n = (nome or '').strip()
+        if n and n != '__todas__':
+            nomes_cli.append(n)
+
+    grade = montar_grade_leitos_mapa(
+        data_ref, clinica_nomes=nomes_cli if nomes_cli else None,
+    )
+
+    grupos = []
+    atual = None
+    for slot in grade:
+        clinica = (slot.get('clinica') or '').strip() or 'Sem clínica'
+        enfermaria = (slot.get('enfermaria') or '').strip()
+        setor = f'{clinica}-{enfermaria}' if enfermaria else clinica
+        if atual is None or atual['setor'] != setor:
+            atual = {
+                'setor': setor,
+                'clinica': clinica,
+                'enfermaria': enfermaria,
+                'linhas': [],
+            }
+            grupos.append(atual)
+        linha = slot.get('linha') or {}
+        vago = bool(slot.get('vago'))
+        saida = ''
+        if linha.get('data_saida'):
+            saida = _fmt_data_br(date.fromisoformat(linha['data_saida']))
+        atual['linhas'].append({
+            'leito': slot.get('leito') or linha.get('leito') or '',
+            'vago': vago,
+            'nome': '' if vago else (linha.get('nome') or ''),
+            'prontuario': '' if vago else (linha.get('prontuario') or ''),
+            'dieta': '' if vago else (linha.get('dieta') or '').strip(),
+            'obs': '' if vago else (linha.get('observacoes') or '').strip(),
+            'saida': saida,
+            'recebe': (not vago) and bool(linha.get(flag)),
+        })
+
+    for g in grupos:
+        g['ocupados'] = sum(1 for l in g['linhas'] if not l['vago'])
+        g['recebem'] = sum(1 for l in g['linhas'] if l['recebe'])
+
+    return {
+        'modelo': modelo,
+        'titulo': MODELOS_DISTRIBUICAO_LEITOS[modelo],
+        'empresa': EMPRESA_RELATORIOS,
+        'data': data_ref.isoformat(),
+        'data_label': _fmt_data_br(data_ref),
+        'clinicas': nomes_cli,
+        'clinica_label': ', '.join(nomes_cli) if nomes_cli else 'Todas',
+        'tipo': meal,
+        'tipo_label': meal_label,
+        'emitido_em': fmt_brasilia(now_brasilia(), '%d/%m/%y %H:%M:%S'),
+        'grupos': grupos,
+        'total_ocupados': sum(g['ocupados'] for g in grupos),
+        'total_recebem': sum(g['recebem'] for g in grupos),
     }
