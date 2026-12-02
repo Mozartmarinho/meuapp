@@ -650,11 +650,24 @@ body.modal-open { overflow: hidden; }
         margin: 0 0 0.35rem;
         font-size: 1.35rem;
     }
+    html, body, .main-content, .eq-page, .table-wrap {
+        height: auto !important;
+        max-height: none !important;
+        min-height: 0 !important;
+        overflow: visible !important;
+    }
+    .main-content { display: block !important; }
     .eq-page { padding: 0; }
     .table-wrap {
         box-shadow: none;
         border-radius: 0;
-        overflow: visible;
+        overflow: visible !important;
+    }
+    .chamados-page .table { page-break-inside: auto; }
+    .chamados-page .table thead { display: table-header-group; }
+    .chamados-page .table tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
     }
     .chamados-page .table th,
     .chamados-page .table td {
