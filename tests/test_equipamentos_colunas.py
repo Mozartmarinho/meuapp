@@ -31,6 +31,22 @@ class EquipamentosColunasTest(unittest.TestCase):
         tbody = html[tbody_start:html.find('</tbody>', tbody_start)]
         self.assertNotIn("endereco or '—'", tbody)
 
+    def test_impressao_relatorio_nao_corta_na_primeira_pagina(self):
+        with open(TEMPLATE, encoding='utf-8') as fh:
+            html = fh.read()
+        bloco = html[html.find('@media print'):]
+        self.assertIn('html, body, .main-content, .eq-page, .table-wrap', bloco)
+        self.assertIn('height: auto !important', bloco)
+        self.assertIn('overflow: visible !important', bloco)
+        self.assertIn('display: table-header-group', bloco)
+        css_path = os.path.join(ROOT, 'static', 'css', 'chamados-mdk.css')
+        with open(css_path, encoding='utf-8') as fh:
+            css = fh.read()
+        impressao = css[css.rfind('@media print'):]
+        self.assertIn('height: auto !important', impressao)
+        self.assertIn('overflow: visible !important', impressao)
+        self.assertIn('.main-content', impressao)
+
     def test_to_dict_inclui_endereco_do_cliente(self):
         with open(MODELS, encoding='utf-8') as fh:
             src = fh.read()

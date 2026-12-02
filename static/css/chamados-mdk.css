@@ -777,3 +777,31 @@ button.mdk-hbar:hover, button.mdk-hbar:focus-visible { background: #f4fbf9; outl
     .mdk-ind-periodo { flex-direction: column; align-items: stretch; }
     .mdk-ind-periodo .mdk-select { flex: 0 0 auto; width: 100%; }
 }
+
+/* A casca da tela tem altura fixa e overflow escondido. Na impressão isso
+   corta o conteúdo na primeira página (relatório de equipamentos, etc.). */
+@media print {
+    html,
+    body,
+    body[data-sidebar-collapse="sg-chamados-sidebar-collapsed"],
+    body[data-sidebar-collapse="sg-chamados-sidebar-collapsed"] .sidebar,
+    body[data-sidebar-collapse="sg-chamados-sidebar-collapsed"] .main-content,
+    body[data-sidebar-collapse="sg-chamados-sidebar-collapsed"] .main-content > * {
+        height: auto !important;
+        max-height: none !important;
+        min-height: 0 !important;
+        overflow: visible !important;
+    }
+    body[data-sidebar-collapse="sg-chamados-sidebar-collapsed"] .main-content {
+        display: block !important;
+        margin-left: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        padding: 0 !important;
+    }
+    .sidebar,
+    .sidebar-overlay,
+    .app-topbar {
+        display: none !important;
+    }
+}
