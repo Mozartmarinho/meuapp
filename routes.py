@@ -3542,7 +3542,7 @@ def excluir_cliente(id):
         return redirect(url_for('main.listar_clientes'))
 
 
-def _payload_campanha(chamado):
+def _payload_campanha(chamado, user=None):
     return {
         'id': chamado.id,
         'numero_chamado': chamado.numero_chamado,
@@ -3552,6 +3552,9 @@ def _payload_campanha(chamado):
         'url': url_for('main.listar_chamados', atender=chamado.id),
         'atendente_id': getattr(chamado, 'atendente_id', None),
         'atendente_nome': _nome_atendente(chamado),
+        'pode_finalizar': bool(
+            user and _gestor_de_chamados(user) and not status_fechado(chamado.status)
+        ),
     }
 
 
@@ -3593,7 +3596,7 @@ def api_campanha_ticket():
         .all()
     )
     campanhas = [
-        _payload_campanha(chamado)
+        _payload_campanha(chamado, user)
         for chamado in rows
         if _usuario_toca_mesa(user, chamado.mesa_id, chamado)
     ][:8]
@@ -3616,7 +3619,7 @@ def api_campanha_ticket():
             .all()
         )
         pendentes = [
-            _payload_campanha(chamado)
+            _payload_campanha(chamado, user)
             for chamado in watch_rows
             if _usuario_toca_mesa(user, chamado.mesa_id, chamado)
         ]
@@ -3637,7 +3640,7 @@ def api_campanha_ticket():
         .all()
     )
     retomados = [
-        _payload_campanha(chamado)
+        _payload_campanha(chamado, user)
         for chamado in retomados_rows
         if _usuario_toca_mesa(user, chamado.mesa_id, chamado)
     ]
@@ -3792,6 +3795,7 @@ def atender_chamado(id):
             aviso_usuario = Usuario.query.get(credito_id) or user
 
     tecnico_dest = (request.form.get('tecnico_destino_id') or '').strip()
+    encaminhou_tecnico = False
     if acao == 'encaminhar' and tecnico_dest and not aguardar_peca:
         try:
             de_setor, nome_tecnico_destino = _atribuir_chamado_a_tecnico(
@@ -3803,6 +3807,7 @@ def atender_chamado(id):
         hop_tipo = TIPO_HOP_ENCAMINHAR
         hop_de, hop_para = de_setor, (nome_tecnico_destino or 'Técnico')[:40]
         instrucoes = chamado.encaminhamento_instrucoes or instrucoes
+        encaminhou_tecnico = True
     elif acao == 'encaminhar':
         if aguardar_peca:
             setor = SETOR_COMPRAS
@@ -3868,6 +3873,26 @@ def atender_chamado(id):
             if not chamado.encaminhado_por_id:
                 chamado.encaminhado_por_id = user.id
                 chamado.encaminhado_em = datetime.utcnow()
+        if tecnico_dest and not aguardar_peca and usuario_pode_atribuir_chamado(user):
+            try:
+                tec_dest = _tecnico_cadastrado_com_acesso(
+                    tecnico_dest, 'Selecione o técnico para atribuir.',
+                )
+            except ValueError as exc:
+                db.session.rollback()
+                return jsonify({'ok': False, 'message': str(exc)}), 400
+            if tec_dest.usuario_id != getattr(chamado, 'atribuido_usuario_id', None):
+                try:
+                    de_setor, nome_tecnico_destino = _atribuir_chamado_a_tecnico(
+                        chamado, user, tecnico_dest, instrucoes, manter_status=True,
+                    )
+                except ValueError as exc:
+                    db.session.rollback()
+                    return jsonify({'ok': False, 'message': str(exc)}), 400
+                hop_tipo = TIPO_HOP_ENCAMINHAR
+                hop_de, hop_para = de_setor, (nome_tecnico_destino or 'Técnico')[:40]
+                instrucoes = chamado.encaminhamento_instrucoes or instrucoes
+                encaminhou_tecnico = True
 
     reagendou = False
     if chamado.status == STATUS_REAGENDADO:
@@ -3896,7 +3921,7 @@ def atender_chamado(id):
     usuario_atendimento = user.id
     if acao == 'finalizar' and not pode_devolver:
         usuario_atendimento = credito_id
-    elif acao == 'encaminhar' and nome_tecnico_destino:
+    elif nome_tecnico_destino:
         usuario_atendimento = chamado.atendente_id or user.id
     atendimento = ChamadoAtendimento(
         chamado_id=chamado.id,
@@ -3950,7 +3975,7 @@ def atender_chamado(id):
         db.session.rollback()
         return jsonify({'ok': False, 'message': f'Erro ao gravar atendimento: {exc}'}), 400
 
-    if acao == 'encaminhar' and nome_tecnico_destino:
+    if encaminhou_tecnico and nome_tecnico_destino and not status_fechado(chamado.status):
         msg = 'Atribuído para %s. O chamado fica só com esse técnico.' % nome_tecnico_destino
         try:
             from whatsapp_chamados import notificar_tecnico_atribuido
@@ -3989,6 +4014,10 @@ def atender_chamado(id):
                 msg += ' O aviso por WhatsApp ao técnico não foi enviado.'
         else:
             msg = 'Chamado finalizado.'
+    elif status_fechado(chamado.status):
+        msg = 'Chamado finalizado.'
+        if nome_tecnico_destino:
+            msg = 'Chamado finalizado. Fica com %s.' % nome_tecnico_destino
     elif chamado.status == STATUS_REAGENDADO and getattr(chamado, 'data_reagendamento', None):
         msg = 'Chamado reagendado para %s.' % chamado.data_reagendamento.strftime('%d/%m/%Y')
     else:
@@ -4191,8 +4220,12 @@ def _tecnico_id_do_usuario(usuario_id):
     return tec.id if tec else None
 
 
-def _atribuir_chamado_a_tecnico(chamado, user, tecnico_id_raw, instrucoes):
-    """Atribui o chamado a qualquer técnico cadastrado e tira da fila dos outros."""
+def _atribuir_chamado_a_tecnico(chamado, user, tecnico_id_raw, instrucoes, manter_status=False):
+    """Atribui o chamado a qualquer técnico cadastrado e tira da fila dos outros.
+
+    Com manter_status, Reagendado e Atendido permanecem. Em Andamento vira
+    Pendente para o técnico escolhido passar a ouvir o toque.
+    """
     if not usuario_pode_atribuir_chamado(user):
         raise ValueError(
             'Você não tem permissão para atribuir chamado. '
@@ -4214,8 +4247,9 @@ def _atribuir_chamado_a_tecnico(chamado, user, tecnico_id_raw, instrucoes):
     chamado.atendente_id = tec.usuario_id
     chamado.atendendo_em = None
     chamado.abertura_atendimento_id = None
-    # Fica aguardando o técnico: o toque continua para ele até abrir o chamado.
-    chamado.status = STATUS_CAMPANHA_AGUARDANDO
+    if not manter_status or (chamado.status or '') in (STATUS_EM_ANDAMENTO, ''):
+        # Fica aguardando o técnico: o toque continua para ele até abrir o chamado.
+        chamado.status = STATUS_CAMPANHA_AGUARDANDO
     return de_setor, (tec.nome or 'Técnico')
 
 

@@ -7988,235 +7988,84 @@ def totalizacao_dietas_refeicoes(
     metodo='todas',
     imprimir_total_geral=True,
 ):
-    """Totaliza dietas do mapa + refeições de acompanhantes + funcionários.
+    """Dietas do mapa, acompanhantes e funcionários, com uma coluna por clínica.
 
-    Acompanhantes e funcionários não têm flags por horário: a quantidade
-    cadastrada é aplicada a cada horário selecionado no relatório.
+    Uma página por refeição, no formato da totalização do consumo.
     """
-    from collections import defaultdict
-    from sqlalchemy import or_
-
     data_ref = data_ref or date.today()
-    garantir_mapa_do_dia(data_ref)
-    horarios = set(horarios or [])
-    flag_map = {
-        'desjejum': 'fl_desjejum',
-        'colacao': 'fl_colacao',
-        'almoco': 'fl_almoco',
-        'merenda': 'fl_merenda',
-        'jantar': 'fl_jantar',
-        'ceia': 'fl_ceia',
-    }
-    if not horarios:
-        horarios = set(flag_map.keys())
+    meals = _meals_escolhidos(horarios)
+    ctx = _resolver_filtro_local(imprimir_por, filtros)
+    linhas = [l for l in _linhas_mapa_dia(data_ref) if _linha_no_filtro(l, ctx)]
+    locais = _locais_por_paciente(linhas)
+    acompanhantes = _acompanhantes_do_dia(data_ref)
+    funcionarios = _funcionarios_do_dia(data_ref)
 
-    filtros = [str(f).strip() for f in (filtros or []) if str(f).strip()]
-    filtros_upper = {f.upper() for f in filtros}
-    todos = (not filtros) or ('TODOS' in filtros_upper)
+    blocos = []
+    for meal in meals:
+        bucket = _nova_contagem()
+        pacientes = 0
+        fontes = {'mapa': 0, 'acompanhantes': 0, 'funcionarios': 0}
+        for linha in linhas:
+            if not getattr(linha, MEAL_FLAG_FIELD[meal], False):
+                continue
+            pacientes += 1
+            coluna = _coluna_local(linha.clinica, linha.enfermaria, ctx['imprimir_por'])
+            dieta = (linha.dieta or '').strip() or 'SEM DIETA'
+            _acumular_item(bucket, dieta, coluna, 1)
+            fontes['mapa'] += 1
 
-    dieta_cat_map = {
-        (d.nome or '').strip().upper(): (d.categoria or 'basica')
-        for d in _q(NutDieta).all()
-    }
-
-    # ---- Mapa de refeições (mesmos filtros da totalização de dietas) ----
-    q = _q(NutMapaRefeicao).filter_by(data_refeicao=data_ref, ativo=True)
-    linhas = q.order_by(NutMapaRefeicao.dieta, NutMapaRefeicao.clinica).all()
-
-    filtro_labels = []
-    nomes_clinica = set()
-    nomes_enf = set()
-    leitos_filtro = set()
-
-    if imprimir_por == 'enfermaria' and not todos:
-        enfs = NutEnfermaria.query.filter(NutEnfermaria.id.in_(
-            [int(x) for x in filtros if str(x).isdigit()]
-        )).all() if any(str(x).isdigit() for x in filtros) else []
-        if not enfs:
-            enfs = NutEnfermaria.query.filter(
-                db.func.upper(NutEnfermaria.nome).in_(list(filtros_upper))
-            ).all()
-        filtro_labels = [e.nome for e in enfs]
-        nomes_enf = {e.nome.upper() for e in enfs}
-        for e in enfs:
-            for lt in (e.leitos or []):
-                if lt.numero_leito:
-                    leitos_filtro.add(lt.numero_leito.strip().upper())
-        filtradas = []
-        for l in linhas:
-            leito = (l.leito or '').strip().upper()
-            clinica = (l.clinica or '').strip().upper()
-            if leito in leitos_filtro or clinica in nomes_enf or any(n in clinica for n in nomes_enf):
-                filtradas.append(l)
-        linhas = filtradas
-    elif not todos:
-        if imprimir_por == 'grupo_clinica':
-            filtro_labels, nomes_clinica = expand_filtros_grupo_clinica(filtros)
-        else:
-            ids = [int(x) for x in filtros if str(x).isdigit()]
-            if ids:
-                for c in NutClinica.query.filter(NutClinica.id.in_(ids)).all():
-                    nomes_clinica.add((c.nome or '').strip().upper())
-                    filtro_labels.append(c.nome)
-            for f in filtros:
-                if not str(f).isdigit():
-                    nomes_clinica.add(f.upper())
-                    if f not in filtro_labels:
-                        filtro_labels.append(f)
-        linhas = [l for l in linhas if (l.clinica or '').strip().upper() in nomes_clinica]
-    else:
-        filtro_labels = ['TODOS']
-
-    totais = defaultdict(lambda: {k: 0 for k in flag_map.keys()})
-    contagem_fontes = {'mapa': 0, 'acompanhantes': 0, 'funcionarios': 0}
-
-    for l in linhas:
-        dieta = (l.dieta or '').strip() or 'SEM DIETA'
-        for hk in horarios:
-            flag = flag_map.get(hk)
-            if flag and getattr(l, flag, False):
-                totais[dieta][hk] += 1
-                contagem_fontes['mapa'] += 1
-
-    # Pacientes do mapa (para filtrar acompanhantes pela clínica do dia)
-    pacientes_mapa_ok = set()
-    clinica_por_paciente = {}
-    for l in linhas:
-        if l.paciente_id:
-            pacientes_mapa_ok.add(l.paciente_id)
-            clinica_por_paciente[l.paciente_id] = (l.clinica or '').strip().upper()
-
-    # ---- Refeições acompanhante ----
-    ac_q = (
-        _q(NutRefeicaoAcompanhante)
-        .filter(NutRefeicaoAcompanhante.ativo.is_(True))
-        .filter(or_(
-            NutRefeicaoAcompanhante.data_saida.is_(None),
-            NutRefeicaoAcompanhante.data_saida > data_ref,
-        ))
-        .filter(or_(
-            NutRefeicaoAcompanhante.data_refeicao == data_ref,
-            NutRefeicaoAcompanhante.data_refeicao.is_(None),
-        ))
-    )
-    acompanhantes = ac_q.all()
-    for a in acompanhantes:
-        if not todos:
-            pid = a.paciente_id
-            if imprimir_por == 'enfermaria':
-                if pid not in pacientes_mapa_ok:
+        for a in acompanhantes:
+            if not _refeicao_extra_vale(a, meal):
+                continue
+            no_mapa = a.paciente_id in locais
+            clinica, enfermaria = locais.get(a.paciente_id, ('', ''))
+            if not clinica and a.paciente is not None:
+                clinica = (a.paciente.clinica or '').strip()
+            if not no_mapa and not ctx['todos']:
+                if ctx['imprimir_por'] == 'enfermaria':
                     continue
-            else:
-                cli = clinica_por_paciente.get(pid)
-                if not cli:
-                    pac = a.paciente
-                    cli = ((pac.clinica if pac else '') or '').strip().upper()
-                if cli not in nomes_clinica:
+                if (clinica or '').strip().upper() not in ctx['nomes_clinica']:
                     continue
-        dieta = (
-            (a.refeicao or '').strip()
-            or ((a.dieta_rel.nome if a.dieta_rel else '') or '').strip()
-            or 'SEM DIETA'
-        )
-        qtd = max(int(a.quantidade or 1), 1)
-        flags = {
-            'almoco': bool(a.fl_almoco) if a.fl_almoco is not None else True,
-            'jantar': bool(a.fl_jantar) if a.fl_jantar is not None else True,
-        }
-        for hk in horarios:
-            if hk in flags:
-                if flags[hk]:
-                    totais[dieta][hk] += qtd
-                    contagem_fontes['acompanhantes'] += qtd
-            # outros horários não entram para acompanhante (só A/J)
+            dieta, _dieta_id = _dieta_extra(a)
+            qtd = max(int(a.quantidade or 1), 1)
+            coluna = _coluna_local(
+                clinica, enfermaria, ctx['imprimir_por'], fallback='ACOMPANHANTES',
+            )
+            _acumular_item(bucket, dieta or 'SEM DIETA', coluna, qtd)
+            fontes['acompanhantes'] += qtd
+            pacientes += qtd
 
-    # ---- Refeições funcionários ----
-    funcionarios = (
-        _q(NutRefeicaoFuncionario)
-        .filter(NutRefeicaoFuncionario.ativo.is_(True))
-        .filter(or_(
-            NutRefeicaoFuncionario.data_refeicao == data_ref,
-            NutRefeicaoFuncionario.data_refeicao.is_(None),
-        ))
-        .all()
-    )
-    for f in funcionarios:
-        dieta = (
-            (f.refeicao or '').strip()
-            or ((f.dieta_rel.nome if f.dieta_rel else '') or '').strip()
-            or 'SEM DIETA'
-        )
-        qtd = max(int(f.quantidade or 1), 1)
-        flags = {
-            'almoco': bool(f.fl_almoco) if f.fl_almoco is not None else True,
-            'jantar': bool(f.fl_jantar) if f.fl_jantar is not None else True,
-        }
-        for hk in horarios:
-            if hk in flags and flags[hk]:
-                totais[dieta][hk] += qtd
-                contagem_fontes['funcionarios'] += qtd
+        if ctx['todos']:
+            for f in funcionarios:
+                if not _refeicao_extra_vale(f, meal):
+                    continue
+                dieta, _dieta_id = _dieta_extra(f)
+                qtd = max(int(f.quantidade or 1), 1)
+                _acumular_item(bucket, dieta or 'SEM DIETA', 'FUNCIONÁRIOS', qtd)
+                fontes['funcionarios'] += qtd
 
-    ordem_grupos = ['BÁSICAS', 'LÍQUIDAS', 'D.I.', 'ACOMPANHANTES']
-    por_grupo = defaultdict(list)
-    for nome, counts in totais.items():
-        if sum(counts.values()) <= 0:
-            continue
-        grp = _grupo_dieta_totalizacao(nome, dieta_cat_map)
-        row = {'nome': nome, 'grupo': grp, **counts, 'total': sum(counts.values())}
-        por_grupo[grp].append(row)
-
-    linhas_rel = []
-    gerais = {k: 0 for k in flag_map.keys()}
-    for grp in ordem_grupos:
-        items = sorted(por_grupo.get(grp, []), key=lambda x: x['nome'].upper())
-        if not items:
-            continue
-        sub = {k: 0 for k in flag_map.keys()}
-        for it in items:
-            linhas_rel.append(it)
-            for k in flag_map.keys():
-                sub[k] += it[k]
-                gerais[k] += it[k]
-        label = {
-            'BÁSICAS': 'TOTAL - DIETAS BÁSICAS',
-            'LÍQUIDAS': 'TOTAL - DIETAS LÍQUIDAS',
-            'D.I.': 'TOTAL - DIETA D.I.',
-            'ACOMPANHANTES': 'TOTAL - ACOMPANHANTES DE LEITO',
-        }.get(grp, f'TOTAL - {grp}')
-        linhas_rel.append({
-            'nome': label,
-            'grupo': grp,
-            'is_subtotal': True,
-            **sub,
-            'total': sum(sub.values()),
+        blocos.append({
+            'meal': meal,
+            'meal_label': MEAL_LABELS.get(meal, meal).upper(),
+            'pacientes': pacientes,
+            'fontes': fontes,
+            'tabelas': [{
+                'titulo': 'Dietas',
+                'rotulo': 'DIETA',
+                **_matriz_de(bucket),
+            }],
         })
 
-    colunas = []
-    labels_h = {
-        'desjejum': 'D', 'colacao': 'C', 'almoco': 'A',
-        'merenda': 'M', 'jantar': 'J', 'ceia': 'Ce',
-    }
-    for hk in ('desjejum', 'colacao', 'almoco', 'merenda', 'jantar', 'ceia'):
-        if hk in horarios:
-            colunas.append({'key': hk, 'label': labels_h[hk]})
-
-    return {
-        'data': data_ref.isoformat(),
-        'data_label': data_ref.strftime('%d/%m/%y'),
-        'data_hora_relatorio': datetime.now().strftime('%d/%m/%y %H:%M:%S'),
-        'totalizacao_para': totalizacao_para,
-        'imprimir_por': imprimir_por,
-        'metodo': metodo,
-        'filtros_label': ', '.join(filtro_labels) if filtro_labels else 'TODOS',
-        'horarios': sorted(horarios),
-        'colunas': colunas,
-        'linhas': linhas_rel,
-        'imprimir_total_geral': bool(imprimir_total_geral),
-        'total_geral': {**gerais, 'total': sum(gerais.values())},
-        'qtd_dietas': len([x for x in linhas_rel if not x.get('is_subtotal')]),
-        'fontes': contagem_fontes,
-        'titulo': 'TOTALIZAÇÃO DE DIETAS E REFEIÇÕES',
-    }
+    rel = _cabecalho_relatorio(
+        data_ref, ctx, meals, 'TOTALIZAÇÃO DE DIETAS E REFEIÇÕES',
+    )
+    rel['modo'] = 'dietas_refeicoes'
+    rel['totalizacao_para'] = totalizacao_para
+    rel['metodo'] = metodo
+    rel['imprimir_total_geral'] = bool(imprimir_total_geral)
+    rel['blocos'] = blocos
+    rel['qtd_dietas'] = sum(len(b['tabelas'][0]['linhas']) for b in blocos)
+    return rel
 
 
 # ---- Totalização de alimentos (substituição e consumo) e cardápio servido ----
@@ -8533,7 +8382,7 @@ def totalizacao_substituicao_alimentos(
         })
 
     rel = _cabecalho_relatorio(
-        data_ref, ctx, meals, 'TOTALIZAÇÃO DE SUBSTITUIÇÃO DE ALIMENTOS',
+        data_ref, ctx, meals, 'TOTALIZAÇÃO DO CONSUMO (COM SUBSTITUIÇÃO)',
     )
     rel['modo'] = 'substituicao'
     rel['blocos'] = blocos
@@ -8546,8 +8395,9 @@ def totalizacao_consumo_alimentos(
     imprimir_por='clinica',
     filtros=None,
     horarios=None,
+    com_substituicao=True,
 ):
-    """Conta cada alimento que sai para o paciente, já com a substituição aplicada."""
+    """Conta cada alimento servido. Com substituição, aplica a troca do cardápio."""
     data_ref = data_ref or date.today()
     meals = _meals_escolhidos(horarios)
     ctx = _resolver_filtro_local(imprimir_por, filtros)
@@ -8566,7 +8416,10 @@ def totalizacao_consumo_alimentos(
             dieta = (linha.dieta or '').strip()
             pares = _pares_da_refeicao(linha, meal)
             padrao = _pratos_padrao(dieta, linha.dieta_id, meal, data_ref)
-            servidos = cardapio_personalizado(padrao, pares)
+            if com_substituicao:
+                servidos = cardapio_personalizado(padrao, pares)
+            else:
+                servidos = list(padrao or [])
             if not servidos:
                 continue
             coluna = _coluna_local(linha.clinica, linha.enfermaria, ctx['imprimir_por'])
@@ -8618,9 +8471,11 @@ def totalizacao_consumo_alimentos(
         })
 
     rel = _cabecalho_relatorio(
-        data_ref, ctx, meals, 'TOTALIZAÇÃO DO CONSUMO (COM SUBSTITUIÇÃO)',
+        data_ref, ctx, meals,
+        'TOTALIZAÇÃO DO CONSUMO' if com_substituicao else 'TOTALIZAÇÃO DO CONSUMO (SEM SUBSTITUIÇÃO)',
     )
     rel['modo'] = 'consumo'
+    rel['com_substituicao'] = bool(com_substituicao)
     rel['blocos'] = blocos
     rel['qtd_porcoes'] = sum(b['porcoes'] for b in blocos)
     return rel

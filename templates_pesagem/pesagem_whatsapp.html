@@ -48,11 +48,25 @@
     <div class="wa-dest-head">
       <div>
         <h2>Enviar para</h2>
-        <p class="wa-help" style="margin:0;">Cadastre nome, telefone, hora e a mensagem. O envio ocorre uma vez ao dia, no horário informado.</p>
+        <p class="wa-help" style="margin:0;">Cadastre nome, telefone, hora e a mensagem. O envio diário ocorre uma vez, no horário informado. Para o PDF do mês, selecione a linha, escolha o mês fechado e clique em Enviar fechamento.</p>
       </div>
-      <button class="btn btn-primary" type="button" onclick="abrirDestino()">
-        <i class="fas fa-plus"></i> Adicionar destinatário
-      </button>
+      <div class="wa-dest-tools">
+        <div class="wa-fechamento-canto">
+          <label for="fechMes">Mês fechado
+            <select class="form-control" id="fechMes">
+              {% for m in meses_fechados %}
+              <option value="{{ m.value }}">{{ m.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button class="btn btn-fechamento" type="button" id="btnEnviarFechamento">
+            <i class="fas fa-file-pdf"></i> Enviar fechamento
+          </button>
+        </div>
+        <button class="btn btn-primary" type="button" onclick="abrirDestino()">
+          <i class="fas fa-plus"></i> Adicionar destinatário
+        </button>
+      </div>
     </div>
     <table class="data-table" id="tabelaDestinos">
       <thead>
@@ -84,6 +98,9 @@
           </td>
           <td class="cli-col-acoes">
             <div class="balanca-acoes">
+              <label class="wa-sel-linha" title="Selecionar esta linha para enviar o PDF do mês">
+                <input type="radio" name="linhaFechamento" value="{{ d.id }}" aria-label="Selecionar {{ d.nome }}">
+              </label>
               <button class="btn btn-ghost btn-sm" type="button" title="Enviar agora" onclick="enviarAgora({{ d.id }})">
                 <i class="fas fa-paper-plane"></i>
               </button>
@@ -248,6 +265,54 @@
   padding: 1rem 1.15rem 0.7rem;
 }
 .wa-dest-head h2 { margin: 0 0 0.25rem; font-size: 1.05rem; }
+.wa-dest-tools {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.wa-fechamento-canto {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding: 0.45rem 0.55rem;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 0.4rem;
+}
+.wa-fechamento-canto label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  margin: 0;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #166534;
+}
+.wa-fechamento-canto select {
+  min-width: 11.5rem;
+  height: 2.05rem;
+  font-size: 0.78rem;
+}
+.wa-page .btn-fechamento {
+  background: #128C7E;
+  color: #fff;
+  border: none;
+  white-space: nowrap;
+}
+.wa-page .btn-fechamento:hover { background: #0f766e; color: #fff; }
+.wa-page .btn-fechamento:disabled { opacity: 0.6; cursor: not-allowed; }
+.wa-sel-linha {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0.15rem 0 0;
+  cursor: pointer;
+}
+.wa-sel-linha input { margin: 0; cursor: pointer; }
+.wa-page tr.is-selected { background: #ecfdf5; }
 .wa-page .data-table { font-size: 0.8rem; }
 .wa-page .data-table th,
 .wa-page .data-table td {
@@ -471,6 +536,67 @@ async function excluirDestino(id) {
     showToast('Erro ao excluir', 'error');
   }
 }
+
+function marcarLinha(radio) {
+  document.querySelectorAll('#tabelaDestinosBody tr').forEach(function (tr) {
+    tr.classList.remove('is-selected');
+  });
+  const tr = radio && radio.closest ? radio.closest('tr') : null;
+  if (tr) tr.classList.add('is-selected');
+}
+
+document.getElementById('tabelaDestinosBody').addEventListener('click', function (e) {
+  if (e.target.closest('button')) return;
+  const tr = e.target.closest('tr[data-id]');
+  if (!tr) return;
+  const radio = tr.querySelector('input[name="linhaFechamento"]');
+  if (!radio) return;
+  radio.checked = true;
+  marcarLinha(radio);
+});
+
+document.getElementById('tabelaDestinosBody').addEventListener('change', function (e) {
+  if (e.target && e.target.name === 'linhaFechamento') marcarLinha(e.target);
+});
+
+async function enviarFechamento() {
+  const radio = document.querySelector('input[name="linhaFechamento"]:checked');
+  if (!radio) {
+    showToast('Selecione a linha do destinatário.', 'error');
+    return;
+  }
+  const mesEl = document.getElementById('fechMes');
+  const mes = mesEl.value;
+  if (!mes) {
+    showToast('Selecione o mês fechado.', 'error');
+    return;
+  }
+  const dest = DESTINOS.find(function (x) { return String(x.id) === String(radio.value); }) || {};
+  const mesLabel = mesEl.options[mesEl.selectedIndex] ? mesEl.options[mesEl.selectedIndex].text : mes;
+  if (!confirm('Enviar o PDF de fechamento de ' + mesLabel + ' para ' + (dest.nome || 'este destinatário') + '?')) return;
+  const btn = document.getElementById('btnEnviarFechamento');
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/pesagem/whatsapp/enviar-fechamento/' + radio.value, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mes: mes }),
+    });
+    const j = await r.json();
+    if (!r.ok || j.ok === false) {
+      showToast(j.error || 'Falha no envio do fechamento', 'error');
+      return;
+    }
+    showToast('Fechamento enviado no WhatsApp', 'success');
+    location.reload();
+  } catch (e) {
+    showToast('Erro ao enviar o fechamento', 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('btnEnviarFechamento').addEventListener('click', enviarFechamento);
 
 async function enviarAgora(id) {
   if (!confirm('Enviar o relatório de hoje agora para este destinatário?')) return;

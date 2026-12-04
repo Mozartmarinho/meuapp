@@ -11,7 +11,7 @@ sys.path.insert(0, ROOT)
 os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
 from app import create_app  # noqa: E402
-from models import Chamado, ChamadoAtendimento, ChamadoTecnico, Cliente, Usuario, db  # noqa: E402
+from models import Chamado, ChamadoAtendimento, ChamadoTecnico, Cliente, MesaServico, Usuario, db  # noqa: E402
 from password_utils import generate_password_hash  # noqa: E402
 from routes import (  # noqa: E402
     _pendencias_chamados,
@@ -660,6 +660,78 @@ class EncaminharTecnicoTest(unittest.TestCase):
         self.assertEqual(chamado.status, 'Pendente')
         self.assertIn(chamado.id, self._ids_retomados(bruno))
         self.assertNotIn(chamado.id, self._ids_retomados(ana))
+
+    def test_gravar_com_tecnico_reencaminha_e_finalizar_encerra(self):
+        gestor = self._tecnico('Mozart', 'mozart@example.com', funcao='gestor')
+        yuri = self._tecnico('Yuri', 'yuri@example.com')
+        opener = self._usuario('Solicitante', 'abre-gravar@example.com')
+        tec_yuri = ChamadoTecnico.query.filter_by(usuario_id=yuri.id).one()
+        chamado = self._chamado(opener, 'OS853370')
+        chamado.atendente_id = gestor.id
+        chamado.status = 'Pendente'
+        db.session.commit()
+
+        client = self._login(gestor)
+        self.assertEqual(client.get('/api/chamados/%s/atender' % chamado.id).status_code, 200)
+        gravado = client.post('/api/chamados/%s/atender' % chamado.id, data={
+            'acao': 'salvar',
+            'status': 'Reagendado',
+            'data_reagendamento': '2099-06-01',
+            'tecnico_destino_id': str(tec_yuri.id),
+            'instrucoes': 'Adicionar memória amanhã',
+        })
+        self.assertEqual(gravado.status_code, 200, gravado.get_json())
+        db.session.refresh(chamado)
+        self.assertEqual(chamado.status, 'Reagendado')
+        self.assertEqual(chamado.atribuido_usuario_id, yuri.id)
+        self.assertEqual(chamado.atendente_id, yuri.id)
+        self.assertFalse(_usuario_toca_mesa(gestor, None, chamado))
+        self.assertNotIn(chamado.id, self._ids_retomados(gestor))
+
+        outro = self._chamado(opener, 'OS862700')
+        outro.atendente_id = gestor.id
+        db.session.commit()
+        self.assertEqual(client.get('/api/chamados/%s/atender' % outro.id).status_code, 200)
+        fim = client.post('/api/chamados/%s/atender' % outro.id, data={
+            'acao': 'finalizar',
+            'atendimento_notas': 'Memória instalada',
+            'tecnico_finalizar_id': str(tec_yuri.id),
+        })
+        self.assertEqual(fim.status_code, 200, fim.get_json())
+        db.session.refresh(outro)
+        self.assertEqual(outro.status, 'Atendido')
+        self.assertEqual(outro.atribuido_usuario_id, yuri.id)
+        self.assertEqual(outro.atendente_id, yuri.id)
+        self.assertIsNotNone(outro.data_conclusao)
+
+    def test_gestor_finaliza_direto_sem_abrir_formulario(self):
+        gestor = self._tecnico('Mozart', 'mozart-fin@example.com', funcao='gestor')
+        opener = self._usuario('Solicitante', 'abre-fin@example.com')
+        mesa = MesaServico(nome='Mesa finalizar direto', ativa=True)
+        db.session.add(mesa)
+        db.session.flush()
+        tec = ChamadoTecnico.query.filter_by(usuario_id=gestor.id).one()
+        tec.mesas.append(mesa)
+        chamado = self._chamado(opener, 'OS862700')
+        chamado.atendente_id = gestor.id
+        chamado.mesa_id = mesa.id
+        db.session.commit()
+        client = self._login(gestor)
+        camp = client.get('/api/chamados/campanha?after_id=0').get_json()
+        self.assertTrue(camp['enabled'])
+        retomado = next(c for c in camp['retomados'] if c['id'] == chamado.id)
+        self.assertTrue(retomado['pode_finalizar'])
+        lista = client.get('/chamados').get_data(as_text=True)
+        self.assertIn('btn-finalizar-direto', lista)
+        self.assertIn('data-numero="OS862700"', lista)
+        resp = client.post('/api/chamados/%s/atender' % chamado.id, data={
+            'acao': 'finalizar',
+            'status': 'Atendido',
+        })
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        db.session.refresh(chamado)
+        self.assertEqual(chamado.status, 'Atendido')
+        self.assertIsNotNone(chamado.data_conclusao)
 
 
 if __name__ == '__main__':

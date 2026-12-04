@@ -65,6 +65,21 @@
     <div class="imp-chips" id="boxFiltro"></div>
   </section>
 
+  {% if opcao_sem_substituicao %}
+  <section class="imp-card">
+    <header class="imp-card-head">
+      <h2>Substituições</h2>
+      <span>O relatório já sai com a troca do cardápio</span>
+    </header>
+    <div class="imp-toggles">
+      <label class="imp-toggle">
+        <input type="checkbox" id="fSemSubstituicao">
+        <span>Imprimir sem substituições</span>
+      </label>
+    </div>
+  </section>
+  {% endif %}
+
   <div class="imp-actions">
     <button type="button" class="btn btn-primary" onclick="imprimir()">
       <i class="fas fa-print"></i> Imprimir totalização
@@ -115,6 +130,8 @@ function imprimir(){
   });
   const totalizar = document.querySelector('input[name="totalizar"]:checked')?.value;
   if (totalizar) qs.set('totalizar', totalizar);
+  const semSub = document.getElementById('fSemSubstituicao');
+  if (semSub && semSub.checked) qs.set('sem_substituicao', '1');
   window.open(IMPRIMIR_URL + '?' + qs.toString(), '_blank');
 }
 

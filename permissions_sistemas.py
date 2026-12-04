@@ -69,7 +69,7 @@ SISTEMAS = {
             ('impressao_mapa', 'Impressão mapa da nutrição', 'Impressões e Relatórios'),
             ('impressao_mapa_distribuicao', 'Impressão mapa distribuição', 'Impressões e Relatórios'),
             ('totalizacao_dietas_refeicoes', 'Totalização de dietas e refeições', 'Impressões e Relatórios'),
-            ('totalizacao_substituicoes', 'Totalização de substituições', 'Impressões e Relatórios'),
+            ('totalizacao_substituicoes', 'Totalização do consumo (com substituição)', 'Impressões e Relatórios'),
             ('totalizacao_consumo', 'Totalização do consumo', 'Impressões e Relatórios'),
             ('totalizacao_pratos_dietas', 'Totalização de pratos e dietas', 'Impressões e Relatórios'),
             ('cardapio_servido', 'Cardápio servido', 'Impressões e Relatórios'),

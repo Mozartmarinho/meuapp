@@ -78,6 +78,7 @@ _PESAGEM_ENDPOINT_MENUS = {
     'pesagem.api_whatsapp_destinos': 'whatsapp',
     'pesagem.api_whatsapp_destino': 'whatsapp',
     'pesagem.api_whatsapp_enviar': 'whatsapp',
+    'pesagem.api_whatsapp_enviar_fechamento': 'whatsapp',
 }
 
 
@@ -772,7 +773,7 @@ def clientes_page():
 @pesagem.route('/pesagem/whatsapp')
 @login_required
 def whatsapp_page():
-    from whatsapp_pesagem import ultimo_envio_por_destino
+    from whatsapp_pesagem import meses_fechados, ultimo_envio_por_destino
 
     destinos = PesagemWhatsAppDestino.query.order_by(PesagemWhatsAppDestino.nome).all()
     ids = [d.id for d in destinos]
@@ -780,6 +781,7 @@ def whatsapp_page():
         'pesagem_whatsapp.html',
         destinos=[d.to_dict() for d in destinos],
         ultimos=ultimo_envio_por_destino(ids),
+        meses_fechados=meses_fechados(),
         **{'active_page': 'whatsapp'},
     )
 
@@ -1333,5 +1335,22 @@ def api_whatsapp_enviar(did):
     if not dest:
         return jsonify({'ok': False, 'error': 'Destinatário não encontrado'}), 404
     result = enviar_para_destino(dest, tipo='manual')
+    code = 200 if result.get('ok') else 400
+    return jsonify(result), code
+
+
+@pesagem.route('/api/pesagem/whatsapp/enviar-fechamento/<int:did>', methods=['POST'])
+@login_required
+def api_whatsapp_enviar_fechamento(did):
+    from whatsapp_pesagem import enviar_fechamento_mes, parse_mes_fechado
+
+    dest = PesagemWhatsAppDestino.query.get(did)
+    if not dest:
+        return jsonify({'ok': False, 'error': 'Destinatário não encontrado'}), 404
+    data = request.get_json(silent=True) or {}
+    dia, erro = parse_mes_fechado(data.get('mes'))
+    if erro:
+        return jsonify({'ok': False, 'error': erro}), 400
+    result = enviar_fechamento_mes(dest, dia)
     code = 200 if result.get('ok') else 400
     return jsonify(result), code
