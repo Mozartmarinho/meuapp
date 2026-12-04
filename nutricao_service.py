@@ -5,7 +5,8 @@ import re
 import unicodedata
 from models import db, now_brasilia, fmt_brasilia
 from models_nutricao import (
-    NutClinica, NutGrupoClinica, NutEnfermaria, NutLeito,     NutDieta, NutDietaExcluida,
+    NutClinica, NutAla, NutAndar, nut_clinica_alas, nut_clinica_andares,
+    NutGrupoClinica, NutEnfermaria, NutLeito,     NutDieta, NutDietaExcluida,
     NutGrupoDieta, NutGrupoDietaExcluido, NutCategoriaDieta, NutPaciente, NutMapaRefeicao, NutCardapio,
     NutItemCardapio, CAMPOS_ITEM_CARDAPIO,
     NutTabelaNutrientes, NutAlimento, NutAlimentoNutriente, NutPratoLiquido,
@@ -391,10 +392,82 @@ def list_tipos_refeicao(somente_ativos=False):
 
 
 def list_clinicas(somente_ativas=False):
-    q = _q(NutClinica)
+    from sqlalchemy.orm import selectinload
+    q = _q(NutClinica).options(
+        selectinload(NutClinica.alas),
+        selectinload(NutClinica.andares),
+    )
     if somente_ativas:
         q = q.filter_by(ativo=True)
     return [c.to_dict() for c in q.order_by(NutClinica.nome).all()]
+
+
+def _rotulo_local(valor):
+    return ' '.join(str(valor or '').split()).strip()[:80]
+
+
+def list_alas(somente_ativas=True):
+    q = _q(NutAla)
+    if somente_ativas:
+        q = q.filter_by(ativo=True)
+    return [a.to_dict() for a in q.order_by(NutAla.nome).all()]
+
+
+def list_andares(somente_ativas=True):
+    q = _q(NutAndar)
+    if somente_ativas:
+        q = q.filter_by(ativo=True)
+    return [a.to_dict() for a in q.order_by(NutAndar.nome).all()]
+
+
+def _resolver_catalogo_local(model, nomes, cliente_id):
+    """Cria os rótulos que ainda não existem e devolve as linhas do catálogo."""
+    limpos = []
+    vistos = set()
+    for raw in nomes or []:
+        nome = _rotulo_local(raw)
+        if not nome:
+            continue
+        chave = nome.upper()
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        limpos.append(nome)
+    base = apply_cliente_filter(model.query, model, cliente_id=cliente_id)
+    objetos = []
+    for nome in limpos:
+        row = base.filter(db.func.upper(model.nome) == nome.upper()).first()
+        if row is None:
+            row = model(cliente_id=cliente_id, nome=nome, ativo=True)
+            db.session.add(row)
+            db.session.flush()
+        objetos.append(row)
+    return objetos
+
+
+def definir_locais_clinica(clinica, alas=None, andares=None):
+    """Substitui alas e/ou andares da clínica. None mantém o que já está."""
+    if clinica is None:
+        return clinica
+    if alas is not None:
+        clinica.alas = _resolver_catalogo_local(NutAla, alas, clinica.cliente_id)
+    if andares is not None:
+        clinica.andares = _resolver_catalogo_local(NutAndar, andares, clinica.cliente_id)
+    return clinica
+
+
+def nomes_clinicas_por_local(ala='', andar=''):
+    """Nomes das clínicas ativas da ala e/ou do andar. None se nenhum filtro."""
+    ala = _rotulo_local(ala)
+    andar = _rotulo_local(andar)
+    if not ala and not andar:
+        return None
+    q = _q(NutClinica).filter(NutClinica.ativo.is_(True))
+    if ala:
+        q = q.filter(NutClinica.alas.any(db.func.upper(NutAla.nome) == ala.upper()))
+    if andar:
+        q = q.filter(NutClinica.andares.any(db.func.upper(NutAndar.nome) == andar.upper()))
+    return [c.nome for c in q.order_by(NutClinica.nome).all()]
 
 
 def _setor_nutricionista_clinica(valor):
@@ -986,6 +1059,14 @@ def _ensure_nutricao_columns(force=False):
 
     try:
         NutCategoriaDieta.__table__.create(db.engine, checkfirst=True)
+    except Exception:
+        db.session.rollback()
+
+    try:
+        NutAla.__table__.create(db.engine, checkfirst=True)
+        NutAndar.__table__.create(db.engine, checkfirst=True)
+        nut_clinica_alas.create(db.engine, checkfirst=True)
+        nut_clinica_andares.create(db.engine, checkfirst=True)
     except Exception:
         db.session.rollback()
 
@@ -5572,7 +5653,9 @@ def montar_grade_leitos_mapa(data_ref, clinica_nome=None, clinica_nomes=None):
 
     from sqlalchemy.orm import selectinload
     q_cli = _q(NutClinica).filter_by(ativo=True).options(
-        selectinload(NutClinica.enfermarias)
+        selectinload(NutClinica.enfermarias),
+        selectinload(NutClinica.alas),
+        selectinload(NutClinica.andares),
     )
     if nomes_set is not None:
         q_cli = q_cli.filter(db.func.upper(NutClinica.nome).in_(list(nomes_set)))
@@ -5604,11 +5687,25 @@ def montar_grade_leitos_mapa(data_ref, clinica_nome=None, clinica_nomes=None):
             'usado': False,
         })
 
+    def _rotulos(clinica):
+        if clinica is None:
+            return '', ''
+        alas = ', '.join(
+            a.nome for a in (clinica.alas or []) if (a.nome or '').strip()
+        )
+        andares = ', '.join(
+            a.nome for a in (clinica.andares or []) if (a.nome or '').strip()
+        )
+        return alas, andares
+
     def _slot(clinica_nome_s, clinica_id, enf_nome, enf_id, leito_rotulo, leito_valor,
-              leito_id=None, leito_numero=None, linha=None, fora_cadastro=False):
+              leito_id=None, leito_numero=None, linha=None, fora_cadastro=False,
+              ala='', andar=''):
         return {
             'clinica': clinica_nome_s or '',
             'clinica_id': clinica_id,
+            'ala': ala or '',
+            'andar': andar or '',
             'enfermaria': enf_nome or '',
             'enfermaria_id': enf_id,
             'leito': leito_rotulo or '',
@@ -5635,10 +5732,16 @@ def montar_grade_leitos_mapa(data_ref, clinica_nome=None, clinica_nomes=None):
         ):
             leitos_por_enf[leito.enfermaria_id].append(leito)
 
+    locais_por_clinica = {}
+    for clinica in clinicas:
+        ala_txt, andar_txt = _rotulos(clinica)
+        locais_por_clinica[(clinica.nome or '').strip().upper()] = (ala_txt, andar_txt)
+
     grade = []
     for clinica in clinicas:
         cli_nome = clinica.nome or ''
         cli_u = cli_nome.strip().upper()
+        ala_txt, andar_txt = locais_por_clinica.get(cli_u, ('', ''))
         enfermarias = [e for e in (clinica.enfermarias or []) if getattr(e, 'ativo', True)]
         enfermarias.sort(key=lambda e: (e.nome or '').upper())
         for enf in enfermarias:
@@ -5663,6 +5766,7 @@ def montar_grade_leitos_mapa(data_ref, clinica_nome=None, clinica_nomes=None):
                     grade.append(_slot(
                         cli_nome, clinica.id, enf_nome, enf.id,
                         rotulo, valor, leito.id, leito.numero, None, False,
+                        ala_txt, andar_txt,
                     ))
                     continue
                 matches.sort(key=lambda it: (
@@ -5674,6 +5778,7 @@ def montar_grade_leitos_mapa(data_ref, clinica_nome=None, clinica_nomes=None):
                     grade.append(_slot(
                         cli_nome, clinica.id, enf_nome, enf.id,
                         rotulo, valor, leito.id, leito.numero, item['linha'], False,
+                        ala_txt, andar_txt,
                     ))
 
     for (_cli_u, _enf_u), bucket in idx.items():
@@ -5681,9 +5786,11 @@ def montar_grade_leitos_mapa(data_ref, clinica_nome=None, clinica_nomes=None):
             if item['usado']:
                 continue
             row = item['linha']
+            ala_txt, andar_txt = locais_por_clinica.get((row.clinica or '').strip().upper(), ('', ''))
             grade.append(_slot(
                 row.clinica, None, row.enfermaria, None,
                 row.leito or '', row.leito or '', None, None, row, True,
+                ala_txt, andar_txt,
             ))
 
     grade.sort(key=lambda item: (
@@ -5708,8 +5815,12 @@ def linha_tem_conteudo_uma(row):
     return False
 
 
-def listar_linhas_mapa_uma(data_ref):
-    """Pacientes do dia com U.M.A. preenchida, de qualquer clínica, enfermaria ou leito."""
+def listar_linhas_mapa_uma(data_ref, clinicas_nomes=None):
+    """Pacientes do dia com U.M.A. preenchida, de qualquer clínica, enfermaria ou leito.
+
+    clinicas_nomes restringe às clínicas da ala/andar. None não filtra; lista
+    vazia não devolve ninguém.
+    """
     data_ref = data_ref or date.today()
     uma_cols = [getattr(NutMapaRefeicao, campo) for campo in CAMPOS_MAPA_UMA]
     rows = apply_cliente_filter(
@@ -5719,6 +5830,13 @@ def listar_linhas_mapa_uma(data_ref):
         db.and_(col.isnot(None), db.func.trim(col) != '') for col in uma_cols
     ])).all()
     linhas = [r for r in rows if linha_tem_conteudo_uma(r)]
+    if clinicas_nomes is not None:
+        permitidos = {
+            (n or '').strip().upper()
+            for n in clinicas_nomes
+            if (n or '').strip()
+        }
+        linhas = [r for r in linhas if (r.clinica or '').strip().upper() in permitidos]
     linhas.sort(key=lambda r: (
         (r.clinica or '').upper(),
         (r.enfermaria or '').upper(),

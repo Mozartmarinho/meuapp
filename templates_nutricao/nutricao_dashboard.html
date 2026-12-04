@@ -17,6 +17,26 @@
     U.M.A
   </label>
 
+  <div class="mapa-filtro-local">
+    <label for="filtroAla">Ala:</label>
+    <select id="filtroAla" class="form-control" autocomplete="off" onchange="onFiltroLocalChange()">
+      <option value="">Todas</option>
+      {% for a in alas or [] %}
+      <option value="{{ a.nome }}">{{ a.nome }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="mapa-filtro-local">
+    <label for="filtroAndar">Andar:</label>
+    <select id="filtroAndar" class="form-control" autocomplete="off" onchange="onFiltroLocalChange()">
+      <option value="">Todos</option>
+      {% for a in andares or [] %}
+      <option value="{{ a.nome }}">{{ a.nome }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
   <div class="mapa-filtro-clinica">
     <label for="filtroClinica">Clínica:</label>
     <select id="filtroClinica" class="form-control" autocomplete="off" onchange="onFiltroClinicaChange()">
@@ -77,7 +97,7 @@
         </tr>
       </thead>
       <tbody id="mapaBody">
-        <tr id="mapaVazio"><td colspan="26" style="text-align:center;padding:1.5rem;color:#64748b">Selecione a clínica para ver o mapa</td></tr>
+        <tr id="mapaVazio"><td colspan="26" style="text-align:center;padding:1.5rem;color:#64748b">Selecione a clínica, a ala ou o andar para ver o mapa</td></tr>
       </tbody>
     </table>
   </div>
@@ -635,6 +655,31 @@
   background: #1d4ed8;
   border-color: #1d4ed8;
   color: #fff;
+}
+.mapa-filtro-local {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 0 1 180px;
+  min-width: 140px;
+}
+.mapa-filtro-local label {
+  margin: 0;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--brand-ink, #1f2d4d);
+}
+.mapa-filtro-local .form-control {
+  padding: 0.45rem 0.55rem;
+  font-size: 0.9rem;
+  min-width: 0;
+}
+.mapa-clinica-local {
+  margin-left: 0.55rem;
+  font-weight: 600;
+  font-size: 0.78rem;
+  color: #1d4ed8;
 }
 .mapa-filtro-clinica {
   display: flex;
@@ -1400,7 +1445,7 @@ const CAMPOS_TEXTO = {
 };
 const FILTRO_TODAS = '__todas__';
 const MAPA_COLSPAN = 26;
-const MSG_MAPA_SELECIONE = 'Selecione a clínica para ver o mapa';
+const MSG_MAPA_SELECIONE = 'Selecione a clínica, a ala ou o andar para ver o mapa';
 const MSG_MAPA_VAZIO = 'Nenhum leito cadastrado para esta clínica. Vincule enfermarias à clínica e cadastre leitos.';
 let dataAtual = DATA_INICIAL ? new Date(DATA_INICIAL + 'T12:00:00') : new Date();
 let ctxLinha = null;
@@ -1469,8 +1514,21 @@ function sincronizarFiltroUma(){
   if (sel) sel.disabled = on;
 }
 
+function localFiltroAtual(){
+  return {
+    ala: document.getElementById('filtroAla')?.value || '',
+    andar: document.getElementById('filtroAndar')?.value || '',
+  };
+}
+
+function temFiltroLocal(){
+  const local = localFiltroAtual();
+  return !!(local.ala || local.andar);
+}
+
 function temFiltroMapa(){
   if (umaFiltroAtivo()) return true;
+  if (temFiltroLocal()) return true;
   const cli = document.getElementById('filtroClinica')?.value || '';
   return cli !== '';
 }
@@ -1590,9 +1648,20 @@ function esconderMapaTip(){
   if (tip) tip.hidden = true;
 }
 
-function renderCabecalhoClinica(nome){
+function rotuloLocalMapa(tipo, valor){
+  const v = String(valor || '').trim();
+  if (!v) return '';
+  if (v.toUpperCase().startsWith(tipo.toUpperCase())) return v;
+  return tipo + ' ' + v;
+}
+
+function renderCabecalhoClinica(nome, ala, andar){
   const rotulo = (nome || '').trim() || 'Sem clínica';
-  return `<tr class="mapa-grupo-clinica" data-clinica="${esc(rotulo)}"><td colspan="${MAPA_COLSPAN}"><span class="mapa-clinica-nome"><i class="fas fa-hospital"></i> ${esc(rotulo)}</span></td></tr>`;
+  const extras = [rotuloLocalMapa('Ala', ala), rotuloLocalMapa('Andar', andar)].filter(Boolean);
+  const sufixo = extras.length
+    ? `<span class="mapa-clinica-local">${esc(extras.join(' · '))}</span>`
+    : '';
+  return `<tr class="mapa-grupo-clinica" data-clinica="${esc(rotulo)}"><td colspan="${MAPA_COLSPAN}"><span class="mapa-clinica-nome"><i class="fas fa-hospital"></i> ${esc(rotulo)}</span>${sufixo}</td></tr>`;
 }
 
 function renderSlotGrade(slot){
@@ -1665,7 +1734,7 @@ function renderGrade(grade){
   grade.forEach(slot => {
     const cli = (slot.clinica || '').trim() || 'Sem clínica';
     if (cli !== lastClinica){
-      parts.push(renderCabecalhoClinica(cli));
+      parts.push(renderCabecalhoClinica(cli, slot.ala, slot.andar));
       lastClinica = cli;
     }
     parts.push(renderSlotGrade(slot));
@@ -1699,8 +1768,11 @@ async function carregarMapa(opts){
     const qs = new URLSearchParams({ data: iso });
     const uma = umaFiltroAtivo();
     const clinicaVal = clinicaFiltroAtual();
+    const local = localFiltroAtual();
     if (uma) qs.set('uma', '1');
     else if (clinicaVal) qs.set('clinica', clinicaVal);
+    if (local.ala) qs.set('ala', local.ala);
+    if (local.andar) qs.set('andar', local.andar);
     const r = await fetch('/nutricao/api/mapa?' + qs.toString());
     const j = await r.json();
     if (!r.ok || j.ok === false){
@@ -1711,11 +1783,18 @@ async function carregarMapa(opts){
     if (uma){
       const linhas = j.linhas || [];
       if (!linhas.length){
-        mostrarMapaPlaceholder('Nenhum paciente com Extras, Suplementos, Enteral, Fórmula infantil ou LVE neste dia.');
+        const extra = temFiltroLocal() ? ' nesta ala ou andar' : ' neste dia';
+        mostrarMapaPlaceholder('Nenhum paciente com Extras, Suplementos, Enteral, Fórmula infantil ou LVE' + extra + '.');
       } else {
         renderLinhas(linhas);
       }
-    } else if (Array.isArray(j.grade)) renderGrade(j.grade);
+    } else if (Array.isArray(j.grade)) {
+      if (!j.grade.length && temFiltroLocal() && !clinicaVal){
+        mostrarMapaPlaceholder('Nenhuma clínica cadastrada com esta ala ou andar.');
+      } else {
+        renderGrade(j.grade);
+      }
+    }
     else renderLinhas(j.linhas || []);
     abrirAvisoAlta(j.avisos_alta || []);
   } catch (e) {
@@ -1868,6 +1947,11 @@ function filtrarTabelaPrincipal(){
 
 async function onFiltroClinicaChange(){
   if (umaFiltroAtivo()) return;
+  mapaCarregadoParaData = null;
+  await garantirMapaVisivel();
+}
+
+async function onFiltroLocalChange(){
   mapaCarregadoParaData = null;
   await garantirMapaVisivel();
 }

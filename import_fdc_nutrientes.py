@@ -1,8 +1,8 @@
 #!/usr/bin/env python
-"""CLI: importa FoodData Central Foundation Foods (JSON ou ZIP) para MySQL.
+"""CLI: importa FoodData Central Foundation Foods (JSON ou ZIP CSV) para MySQL.
 
 Exemplos:
-  python import_fdc_nutrientes.py --zip "c:\\Users\\Mozart\\Downloads\\FoodData_Central_foundation_food_json_2026-04-30.zip"
+  python import_fdc_nutrientes.py --zip "c:\\Users\\Mozart\\Downloads\\FoodData_Central_foundation_food_csv_2026-10-29.zip" --cliente 2
   python import_fdc_nutrientes.py --json caminho\\foundation.json
 """
 from __future__ import annotations
@@ -35,6 +35,7 @@ def main(argv=None):
         help='Não desativa alimentos ausentes no arquivo',
     )
     p.add_argument('--batch-size', type=int, default=25, help='Commit a cada N alimentos')
+    p.add_argument('--cliente', type=int, default=None, help='ID do cliente (hospital) dono da tabela')
     args = p.parse_args(argv)
 
     path = args.zip_path or args.json_path
@@ -42,13 +43,15 @@ def main(argv=None):
     with app.app_context():
         from models import db
         db.create_all()
-        result = import_fdc_foundation_foods(
-            path,
+        kwargs = dict(
             tabela_nome=args.tabela,
             set_official=not args.keep_other_tables,
             deactivate_missing=not args.keep_missing,
             batch_size=max(1, args.batch_size),
         )
+        if args.cliente is not None:
+            kwargs['cliente_id'] = args.cliente
+        result = import_fdc_foundation_foods(path, **kwargs)
     print('Importação concluída:')
     for k, v in result.items():
         print(f'  {k}: {v}')

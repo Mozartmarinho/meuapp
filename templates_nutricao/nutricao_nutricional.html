@@ -195,18 +195,23 @@
     <form id="formImport">
       <div class="modal-body">
         <div class="form-group">
-          <label for="fFdcFile">Arquivo FoodData Central (ZIP ou JSON) *</label>
-          <input type="file" id="fFdcFile" accept=".zip,.json,application/zip,application/json">
+          <label for="fFdcFile">Arquivo FoodData Central (ZIP CSV ou JSON) *</label>
+          <input type="file" id="fFdcFile" accept=".zip,.json,.csv,application/zip,application/json">
         </div>
         <div class="form-group">
           <label for="fFdcNome">Nome da tabela</label>
-          <input type="text" id="fFdcNome" value="FoodData Central Foundation 2026-04-30">
+          <input type="text" id="fFdcNome" value="FoodData Central Foundation 2026-10-29">
         </div>
         <label class="nut-check-line" for="fFdcOfficial">
           <input type="checkbox" id="fFdcOfficial" checked>
-          Definir como tabela oficial (desativa as demais)
+          Definir como tabela oficial (desativa as demais deste cliente)
         </label>
-        <p class="nut-hint">A importação atualiza pelo identificador FDC e pode demorar alguns minutos.</p>
+        <p class="nut-hint">A importação grava a tabela no cliente da sessão, atualiza pelo identificador FDC e pode demorar alguns minutos. O CSV de outubro/2026 precisa ser o arquivo corrigido (cerca de 4 MB).</p>
+        <div id="impProgresso" class="nut-imp-progresso" hidden>
+          <div class="nut-imp-tempo" id="impTempo">00:00</div>
+          <div class="nut-imp-etapa" id="impEtapa" role="status">Preparando a importação</div>
+          <div class="nut-imp-bar" aria-hidden="true"><div id="impBar" class="indet"></div></div>
+        </div>
       </div>
       <div class="nc-footer">
         <button type="button" class="btn nc-btn-muted" id="btnFecharImport">
@@ -289,6 +294,23 @@
 }
 .nut-checks input, .nut-check-line input { width: auto; margin: 0; }
 .nut-hint { margin: 0.35rem 0 0; font-size: 0.74rem; color: #64748b; }
+.nut-imp-progresso {
+  margin-top: 0.75rem; padding: 0.7rem 0.75rem;
+  border: 1px solid #dbe3ee; border-radius: 8px; background: #f8fafc;
+}
+.nut-imp-tempo {
+  font-variant-numeric: tabular-nums; font-size: 1.45rem; font-weight: 700;
+  color: #0f172a; letter-spacing: 0.04em; line-height: 1.1;
+}
+.nut-imp-etapa { margin-top: 0.2rem; font-size: 0.78rem; color: #334155; min-height: 1.1em; }
+.nut-imp-etapa.erro { color: #b91c1c; }
+.nut-imp-bar { margin-top: 0.5rem; height: 6px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+.nut-imp-bar > div { height: 100%; width: 0; background: #16a34a; border-radius: 99px; }
+.nut-imp-bar > div.indet { width: 35%; animation: nut-imp-indet 1.1s ease-in-out infinite; }
+@keyframes nut-imp-indet {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(320%); }
+}
 .nut-grid-scroll { overflow: auto; max-height: 240px; margin-bottom: 0.45rem; border: 1px solid #e2e8f0; border-radius: 6px; }
 .nut-grid { width: 100%; border-collapse: collapse; font-size: 0.72rem; }
 .nut-grid th { text-align: left; background: #f2f2f2; padding: 0.32rem 0.4rem; font-weight: 600; }
@@ -583,17 +605,128 @@ body.modal-open { overflow: hidden; }
     }
   }
 
+  let importando = false;
+  let importTimer = null;
+  let importStarted = 0;
+
+  function fmtTempo(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const mm = String(m).padStart(2, '0');
+    const ss = String(s).padStart(2, '0');
+    return h > 0 ? (h + ':' + mm + ':' + ss) : (mm + ':' + ss);
+  }
+  function tickImport() {
+    const el = document.getElementById('impTempo');
+    if (el) el.textContent = fmtTempo(Date.now() - importStarted);
+  }
+  function setImportCampos(disabled) {
+    ['fFdcFile', 'fFdcNome', 'fFdcOfficial', 'btnFecharImport', 'btnFecharImportX'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.disabled = disabled;
+    });
+  }
+  function iniciarRelogio() {
+    importando = true;
+    importStarted = Date.now();
+    setImportCampos(true);
+    const box = document.getElementById('impProgresso');
+    const etapa = document.getElementById('impEtapa');
+    const bar = document.getElementById('impBar');
+    box.hidden = false;
+    etapa.classList.remove('erro');
+    etapa.textContent = 'Enviando arquivo';
+    bar.className = 'indet';
+    bar.style.width = '35%';
+    tickImport();
+    clearInterval(importTimer);
+    importTimer = setInterval(tickImport, 250);
+  }
+  function pararRelogio() {
+    importando = false;
+    clearInterval(importTimer);
+    importTimer = null;
+    setImportCampos(false);
+  }
+  function aplicarEvento(ev) {
+    const etapa = document.getElementById('impEtapa');
+    const bar = document.getElementById('impBar');
+    if (!etapa || !bar || !ev) return;
+    if (ev.mensagem) etapa.textContent = ev.mensagem;
+    etapa.classList.toggle('erro', ev.etapa === 'erro' || ev.ok === false);
+    const total = Number(ev.total || 0);
+    const atual = Number(ev.atual || 0);
+    if (ev.etapa === 'concluido') {
+      bar.className = '';
+      bar.style.width = '100%';
+      return;
+    }
+    if (ev.etapa === 'gravando' && total > 0) {
+      bar.className = '';
+      bar.style.width = Math.max(2, Math.min(100, Math.round(atual * 100 / total))) + '%';
+      return;
+    }
+    if (ev.etapa === 'concluindo' && total > 0) {
+      bar.className = '';
+      bar.style.width = '100%';
+      return;
+    }
+    bar.className = 'indet';
+    bar.style.width = '35%';
+  }
   function abrirImport() {
+    if (!importando) {
+      document.getElementById('impProgresso').hidden = true;
+      document.getElementById('impEtapa').classList.remove('erro');
+    }
     overlayImp.hidden = false;
     syncBody();
   }
   function fecharImport() {
+    if (importando) return;
     overlayImp.hidden = true;
     syncBody();
+    pararRelogio();
+    document.getElementById('impProgresso').hidden = true;
     document.getElementById('btnGravarImport').disabled = false;
     document.getElementById('btnGravarImport').innerHTML = '<i class="fas fa-save"></i> Importar';
   }
+  async function lerEventosImport(r) {
+    const ctype = (r.headers.get('content-type') || '').toLowerCase();
+    if (!ctype.includes('ndjson') || !r.body || !r.body.getReader) {
+      return r.json();
+    }
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let ultimo = null;
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buf += dec.decode(chunk.value, { stream: true });
+      let nl = buf.indexOf('\n');
+      while (nl >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        nl = buf.indexOf('\n');
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        aplicarEvento(ev);
+        if (ev.etapa === 'concluido' || ev.etapa === 'erro' || ev.ok === false || ev.tabela_id) ultimo = ev;
+      }
+    }
+    const resto = buf.trim();
+    if (resto) {
+      const ev = JSON.parse(resto);
+      aplicarEvento(ev);
+      ultimo = ev;
+    }
+    return ultimo || { ok: false, error: 'A importação terminou sem resposta' };
+  }
   async function importar() {
+    if (importando) return;
     const fileEl = document.getElementById('fFdcFile');
     const file = fileEl && fileEl.files && fileEl.files[0];
     if (!file) { showToast('Selecione o ZIP ou JSON', 'error'); return; }
@@ -606,20 +739,28 @@ body.modal-open { overflow: hidden; }
     const btn = document.getElementById('btnGravarImport');
     btn.disabled = true;
     btn.textContent = 'Importando...';
-    showToast('Importando FoodData Central...', 'success');
+    iniciarRelogio();
     try {
       const r = await fetch('/nutricao/api/tabelas-nutrientes/import-fdc', { method: 'POST', body: fd });
-      const j = await r.json();
-      if (!r.ok || j.ok === false) {
-        showToast((j && j.error) || 'Falha na importação', 'error');
+      const j = await lerEventosImport(r);
+      if (!r.ok || !j || j.ok === false || j.etapa === 'erro') {
+        const msg = (j && (j.mensagem || j.error)) || 'Falha na importação';
+        aplicarEvento({ etapa: 'erro', mensagem: msg });
+        showToast(msg, 'error');
+        pararRelogio();
         btn.disabled = false;
         btn.innerHTML = '<i class="fas fa-save"></i> Importar';
         return;
       }
+      tickImport();
+      aplicarEvento({ etapa: 'concluido', mensagem: 'Concluído em ' + document.getElementById('impTempo').textContent });
       showToast('Importado: ' + (j.ativos || 0) + ' alimentos ativos', 'success');
-      setTimeout(function () { location.href = '/nutricao/nutricional?tabela_id=' + j.tabela_id; }, 500);
+      pararRelogio();
+      setTimeout(function () { location.href = '/nutricao/nutricional?tabela_id=' + j.tabela_id; }, 700);
     } catch (err) {
+      aplicarEvento({ etapa: 'erro', mensagem: 'Erro de rede na importação' });
       showToast('Erro de rede na importação', 'error');
+      pararRelogio();
       btn.disabled = false;
       btn.innerHTML = '<i class="fas fa-save"></i> Importar';
     }

@@ -8,6 +8,8 @@ HFB_NOME = 'HOSPITAL FEDERAL DE BONSUCESSO'
 # Root nutrição tables that carry cliente_id directly
 NUTRICAO_CLIENTE_TABLES = (
     'nut_clinicas',
+    'nut_alas',
+    'nut_andares',
     'nut_grupos_clinica',
     'nut_enfermarias',
     'nut_dietas',
@@ -131,7 +133,7 @@ def ensure_nutricao_cliente_schema():
                 uniq_specs.append(('codigo', f'uq_{table}_cliente_codigo'))
                 uniq_specs.append(('nome', f'uq_{table}_cliente_nome'))
             elif table in (
-                'nut_clinicas', 'nut_grupos_clinica', 'nut_enfermarias', 'nut_dietas', 'nut_dietas_excluidas',
+                'nut_clinicas', 'nut_alas', 'nut_andares', 'nut_grupos_clinica', 'nut_enfermarias', 'nut_dietas', 'nut_dietas_excluidas',
                 'nut_grupos_dieta',
                 'nut_tabelas_nutrientes', 'nut_pratos_liquidos', 'nut_estoques',
                 'nut_grupos_produto', 'nut_fornecedores', 'nut_etiquetas',

@@ -22,14 +22,18 @@
       <thead>
         <tr>
           <th>Clínica</th>
+          <th>Ala</th>
+          <th>Andar</th>
           <th style="width:72px;text-align:center">Ativo</th>
           <th style="width:104px">Ações</th>
         </tr>
       </thead>
       <tbody id="tabelaClinicasBody">
         {% for c in clinicas %}
-        <tr data-id="{{ c.id }}" data-nome="{{ c.nome }}" data-ativo="{{ '1' if c.ativo else '0' }}">
+        <tr data-id="{{ c.id }}" data-nome="{{ c.nome }}" data-ala="{{ (c.alas or [])|join(', ') }}" data-andar="{{ (c.andares or [])|join(', ') }}" data-ativo="{{ '1' if c.ativo else '0' }}">
           <td>{{ c.nome }}</td>
+          <td>{{ (c.alas or [])|join(', ') or '-' }}</td>
+          <td>{{ (c.andares or [])|join(', ') or '-' }}</td>
           <td style="text-align:center">
             <input type="checkbox" class="chk-ativo" {% if c.ativo %}checked{% endif %} onchange="toggleAtivo({{ c.id }}, this.checked)">
           </td>
@@ -37,7 +41,7 @@
             <button class="btn btn-ghost btn-sm" type="button" onclick="location.href='{{ url_for('nutricao.enfermarias') }}?clinica_id={{ c.id }}'" title="Vincular enfermarias">
               <i class="fas fa-link"></i>
             </button>
-            <button class="btn btn-ghost btn-sm" type="button" onclick='abrirClinica({{ {"id": c.id, "nome": c.nome, "ativo": c.ativo}|tojson }})' title="Editar">
+            <button class="btn btn-ghost btn-sm" type="button" onclick='abrirClinica({{ {"id": c.id, "nome": c.nome, "ativo": c.ativo, "alas": c.alas or [], "andares": c.andares or []}|tojson }})' title="Editar">
               <i class="fas fa-edit"></i>
             </button>
             <button class="btn btn-ghost btn-sm" type="button" onclick="excluirClinica({{ c.id }})" title="Excluir">
@@ -47,7 +51,7 @@
         </tr>
         {% else %}
         <tr id="linhaVazia">
-          <td colspan="3" style="text-align:center;color:#6B7280;">Nenhuma clínica cadastrada.</td>
+          <td colspan="5" style="text-align:center;color:#6B7280;">Nenhuma clínica cadastrada.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -125,16 +129,61 @@
 #modalOverlay .form-control:focus { box-shadow: 0 0 0 2px rgba(27, 79, 156, 0.15); }
 #modalOverlay .form-group { margin-bottom: 1rem; }
 #modalOverlay .btn { gap: 0.32rem; padding: 0.56rem 1rem; font-size: 0.76rem; border-radius: 0.3rem; }
+.clinica-add-row { display: flex; gap: 0.4rem; align-items: center; }
+.clinica-add-row .form-control { flex: 1; }
+.clinica-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.45rem; }
+.clinica-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.clinica-chip button {
+  border: 0;
+  background: transparent;
+  color: #1e3a8a;
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1;
+  padding: 0;
+}
 </style>
+
+<datalist id="listaAlas">
+  {% for a in alas or [] %}
+  <option value="{{ a.nome }}"></option>
+  {% endfor %}
+</datalist>
+<datalist id="listaAndares">
+  {% for a in andares or [] %}
+  <option value="{{ a.nome }}"></option>
+  {% endfor %}
+</datalist>
 
 <script>
 function filtrarClinicas(){
   const q = (document.getElementById('buscaClinica').value || '').toLowerCase().trim();
   document.querySelectorAll('#tabelaClinicasBody tr').forEach(tr => {
     if (tr.id === 'linhaVazia') return;
-    const nome = (tr.dataset.nome || tr.textContent || '').toLowerCase();
+    const nome = [
+      tr.dataset.nome || '',
+      tr.dataset.ala || '',
+      tr.dataset.andar || '',
+    ].join(' ').toLowerCase();
     tr.style.display = (!q || nome.includes(q)) ? '' : 'none';
   });
+}
+
+function escClinica(s){
+  return String(s || '')
+    .replace(/&/g,'&amp;')
+    .replace(/"/g,'&quot;')
+    .replace(/</g,'&lt;');
 }
 
 function abrirClinica(data){
@@ -142,7 +191,23 @@ function abrirClinica(data){
   const html = `
     <div class="form-group">
       <label class="form-label">Clínica *</label>
-      <input class="form-control" id="f-clinica-nome" value="${(data && data.nome) ? String(data.nome).replace(/"/g,'&quot;') : ''}" placeholder="Ex: CTI - 1">
+      <input class="form-control" id="f-clinica-nome" value="${escClinica(data && data.nome)}" placeholder="Ex: CTI - 1">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="f-clinica-ala">Ala</label>
+      <div class="clinica-add-row">
+        <input class="form-control" id="f-clinica-ala" list="listaAlas" placeholder="Ex: A" onkeydown="if(event.key==='Enter'){event.preventDefault();adicionarRotuloClinica('ala');}">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="adicionarRotuloClinica('ala')">Adicionar</button>
+      </div>
+      <div id="chips-ala" class="clinica-chips"></div>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="f-clinica-andar">Andar</label>
+      <div class="clinica-add-row">
+        <input class="form-control" id="f-clinica-andar" list="listaAndares" placeholder="Ex: 2" onkeydown="if(event.key==='Enter'){event.preventDefault();adicionarRotuloClinica('andar');}">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="adicionarRotuloClinica('andar')">Adicionar</button>
+      </div>
+      <div id="chips-andar" class="clinica-chips"></div>
     </div>
     <div class="form-group" style="display:flex;align-items:center;gap:8px;margin-top:12px;">
       <input type="checkbox" id="f-clinica-ativo" ${(data ? data.ativo !== false : true) ? 'checked' : ''}>
@@ -150,7 +215,49 @@ function abrirClinica(data){
     </div>
   `;
   window._editClinicaId = isEdit ? data.id : null;
+  window._clinicaAlas = (data && Array.isArray(data.alas)) ? data.alas.slice() : [];
+  window._clinicaAndares = (data && Array.isArray(data.andares)) ? data.andares.slice() : [];
   abrirModal(isEdit ? 'Editar Clínica' : 'Nova Clínica', html, isEdit ? 'Atualizar' : 'Salvar', salvarClinica);
+  renderChipsClinica();
+}
+
+function listaRotuloClinica(tipo){
+  return tipo === 'andar' ? (window._clinicaAndares || []) : (window._clinicaAlas || []);
+}
+
+function adicionarRotuloClinica(tipo){
+  const input = document.getElementById(tipo === 'andar' ? 'f-clinica-andar' : 'f-clinica-ala');
+  const nome = (input?.value || '').replace(/\s+/g, ' ').trim();
+  if (!nome){
+    showToast(tipo === 'andar' ? 'Informe o andar' : 'Informe a ala', 'error');
+    return;
+  }
+  const lista = listaRotuloClinica(tipo);
+  if (lista.some(item => String(item).toUpperCase() === nome.toUpperCase())){
+    if (input) input.value = '';
+    return;
+  }
+  lista.push(nome);
+  if (input) input.value = '';
+  renderChipsClinica();
+  input?.focus();
+}
+
+function removerRotuloClinica(tipo, indice){
+  const lista = listaRotuloClinica(tipo);
+  lista.splice(indice, 1);
+  renderChipsClinica();
+}
+
+function renderChipsClinica(){
+  ['ala', 'andar'].forEach(tipo => {
+    const box = document.getElementById(tipo === 'andar' ? 'chips-andar' : 'chips-ala');
+    if (!box) return;
+    const lista = listaRotuloClinica(tipo);
+    box.innerHTML = lista.map((nome, i) =>
+      `<span class="clinica-chip">${escClinica(nome)}<button type="button" title="Remover" onclick="removerRotuloClinica('${tipo}', ${i})">&times;</button></span>`
+    ).join('');
+  });
 }
 
 async function salvarClinica(){
@@ -161,7 +268,9 @@ async function salvarClinica(){
   }
   const body = {
     nome,
-    ativo: !!document.getElementById('f-clinica-ativo')?.checked
+    ativo: !!document.getElementById('f-clinica-ativo')?.checked,
+    alas: (window._clinicaAlas || []).slice(),
+    andares: (window._clinicaAndares || []).slice(),
   };
   const id = window._editClinicaId;
   const url = id ? `/nutricao/api/clinicas/${id}` : '/nutricao/api/clinicas';

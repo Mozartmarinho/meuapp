@@ -1,6 +1,8 @@
 """Import USDA FoodData Central Foundation Foods into nut_* tables."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import zipfile
 from datetime import datetime
@@ -10,7 +12,17 @@ from typing import BinaryIO, Dict, List, Optional, Tuple, Union
 from models import db
 from models_nutricao import NutAlimento, NutAlimentoNutriente, NutTabelaNutrientes
 
-DEFAULT_TABELA_NOME = 'FoodData Central Foundation 2026-04-30'
+DEFAULT_TABELA_NOME = 'FoodData Central Foundation 2026-10-29'
+
+# Primeira publicação do CSV de out/2026 (antes de 19/11/2026) saiu sem food.csv.
+CSV_INCOMPLETO_MSG = (
+    'Este ZIP da USDA está incompleto: faltam food.csv e food_nutrient.csv. '
+    'O CSV de Foundation Foods de outubro/2026 publicado antes de 19/11/2026 veio quebrado '
+    '(cerca de 1 MB). Baixe de novo o arquivo corrigido (cerca de 4 MB) em '
+    'https://fdc.nal.usda.gov/download-datasets/ e importe esse ZIP.'
+)
+
+_UNSET = object()
 
 # Nutrient id (FDC) -> (nome PT usado no cadastro, unidade preferida)
 FDC_NUTRIENT_LABELS = {
@@ -158,50 +170,161 @@ def _extract_nutrient_rows(food: dict) -> Tuple[List[dict], Dict[int, float]]:
 
 
 def load_foundation_foods(source: Union[str, Path, BinaryIO]) -> List[dict]:
-    """Load FoundationFoods array from .json path, .zip path, or file-like object."""
-    data = _read_json_payload(source)
-    foods = data.get('FoundationFoods') or data.get('foundationFoods')
-    if foods is None and isinstance(data, list):
+    """Load Foundation Foods from JSON, a JSON ZIP, or the USDA CSV ZIP."""
+    if hasattr(source, 'read'):
+        raw = source.read()
+        if isinstance(raw, str):
+            raw = raw.encode('utf-8')
+        return _foods_from_bytes(raw, getattr(source, 'name', None))
+    path = Path(source)
+    if not path.exists():
+        raise FileNotFoundError(f'Arquivo não encontrado: {path}')
+    if path.suffix.lower() == '.zip':
+        with zipfile.ZipFile(path, 'r') as zf:
+            return _foods_from_zip(zf)
+    with path.open('rb') as fh:
+        return _foods_from_json_obj(json.load(fh))
+
+
+def _foods_from_bytes(raw: bytes, name_hint: Optional[str] = None) -> List[dict]:
+    hint = (name_hint or '').lower()
+    if hint.endswith('.zip') or raw[:2] == b'PK':
+        with zipfile.ZipFile(io.BytesIO(raw), 'r') as zf:
+            return _foods_from_zip(zf)
+    return _foods_from_json_obj(json.loads(raw.decode('utf-8')))
+
+
+def _foods_from_json_obj(data) -> List[dict]:
+    foods = None
+    if isinstance(data, dict):
+        foods = data.get('FoundationFoods') or data.get('foundationFoods')
+    elif isinstance(data, list):
         foods = data
     if not isinstance(foods, list):
         raise ValueError('JSON inválido: esperado array FoundationFoods')
     return [f for f in foods if isinstance(f, dict) and f.get('fdcId')]
 
 
-def _read_json_payload(source: Union[str, Path, BinaryIO]) -> dict:
-    if hasattr(source, 'read'):
-        raw = source.read()
-        if isinstance(raw, str):
-            raw = raw.encode('utf-8')
-        return _parse_bytes(raw, getattr(source, 'name', None))
-    path = Path(source)
-    if not path.exists():
-        raise FileNotFoundError(f'Arquivo não encontrado: {path}')
-    if path.suffix.lower() == '.zip':
-        with zipfile.ZipFile(path, 'r') as zf:
-            names = [n for n in zf.namelist() if n.lower().endswith('.json') and not n.endswith('/')]
-            if not names:
-                raise ValueError('ZIP sem arquivo JSON')
-            # Prefer foundation food json name
-            names.sort(key=lambda n: (0 if 'foundation' in n.lower() else 1, len(n)))
-            with zf.open(names[0]) as fh:
-                return json.load(fh)
-    with path.open('rb') as fh:
-        return json.load(fh)
+def _csv_index(zf: zipfile.ZipFile) -> Dict[str, str]:
+    index = {}
+    for name in zf.namelist():
+        if name.endswith('/'):
+            continue
+        base = name.rsplit('/', 1)[-1].lower()
+        if base.endswith('.csv'):
+            index[base] = name
+    return index
 
 
-def _parse_bytes(raw: bytes, name_hint: Optional[str] = None) -> dict:
-    hint = (name_hint or '').lower()
-    if hint.endswith('.zip') or raw[:2] == b'PK':
-        import io
-        with zipfile.ZipFile(io.BytesIO(raw), 'r') as zf:
-            names = [n for n in zf.namelist() if n.lower().endswith('.json') and not n.endswith('/')]
-            if not names:
-                raise ValueError('ZIP sem arquivo JSON')
-            names.sort(key=lambda n: (0 if 'foundation' in n.lower() else 1, len(n)))
-            with zf.open(names[0]) as fh:
-                return json.load(fh)
-    return json.loads(raw.decode('utf-8'))
+def _csv_rows(zf: zipfile.ZipFile, member: str):
+    raw = zf.read(member)
+    try:
+        text = raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        text = raw.decode('latin-1')
+    return csv.DictReader(io.StringIO(text))
+
+
+def _foods_from_zip(zf: zipfile.ZipFile) -> List[dict]:
+    csvs = _csv_index(zf)
+    if 'food.csv' in csvs and 'food_nutrient.csv' in csvs:
+        return _foods_from_csv_zip(zf, csvs)
+    jsons = [n for n in zf.namelist() if n.lower().endswith('.json') and not n.endswith('/')]
+    if jsons:
+        jsons.sort(key=lambda n: (0 if 'foundation' in n.lower() else 1, len(n)))
+        with zf.open(jsons[0]) as fh:
+            return _foods_from_json_obj(json.load(fh))
+    if csvs:
+        raise ValueError(CSV_INCOMPLETO_MSG)
+    raise ValueError('ZIP sem JSON nem CSV de alimentos (food.csv)')
+
+
+def _foods_from_csv_zip(zf: zipfile.ZipFile, csvs: Dict[str, str]) -> List[dict]:
+    """Build the same food dicts the JSON importer expects, from USDA CSV tables."""
+    foundation_ids = set()
+    if 'foundation_food.csv' in csvs:
+        for row in _csv_rows(zf, csvs['foundation_food.csv']):
+            raw_id = (row.get('fdc_id') or '').strip()
+            if raw_id.isdigit():
+                foundation_ids.add(int(raw_id))
+
+    nutrients: Dict[int, dict] = {}
+    if 'nutrient.csv' in csvs:
+        for row in _csv_rows(zf, csvs['nutrient.csv']):
+            raw_id = (row.get('id') or '').strip()
+            if not raw_id.isdigit():
+                continue
+            nutrients[int(raw_id)] = {
+                'id': int(raw_id),
+                'name': (row.get('name') or '').strip(),
+                'unitName': (row.get('unit_name') or 'g').strip(),
+            }
+
+    units: Dict[str, dict] = {}
+    if 'measure_unit.csv' in csvs:
+        for row in _csv_rows(zf, csvs['measure_unit.csv']):
+            uid = (row.get('id') or '').strip()
+            if not uid:
+                continue
+            units[uid] = {'id': int(uid) if uid.isdigit() else uid, 'name': (row.get('name') or '').strip()}
+
+    foods: Dict[int, dict] = {}
+    for row in _csv_rows(zf, csvs['food.csv']):
+        raw_id = (row.get('fdc_id') or '').strip()
+        if not raw_id.isdigit():
+            continue
+        fdc_id = int(raw_id)
+        dtype = (row.get('data_type') or '').strip().lower()
+        if foundation_ids:
+            if fdc_id not in foundation_ids:
+                continue
+        elif dtype and dtype != 'foundation_food':
+            continue
+        foods[fdc_id] = {
+            'fdcId': fdc_id,
+            'description': (row.get('description') or '').strip() or f'FDC {fdc_id}',
+            'foodNutrients': [],
+            'foodPortions': [],
+        }
+
+    if not foods:
+        raise ValueError('CSV sem alimentos Foundation Foods')
+
+    for row in _csv_rows(zf, csvs['food_nutrient.csv']):
+        raw_fdc = (row.get('fdc_id') or '').strip()
+        if not raw_fdc.isdigit():
+            continue
+        food = foods.get(int(raw_fdc))
+        if food is None:
+            continue
+        amount = row.get('amount')
+        if amount in (None, ''):
+            continue
+        raw_nid = (row.get('nutrient_id') or '').strip()
+        nid = int(raw_nid) if raw_nid.isdigit() else None
+        nut = nutrients.get(nid) if nid is not None else None
+        if nut is None:
+            nut = {'id': nid, 'name': f'Nutriente {nid or "?"}', 'unitName': 'g'}
+        food['foodNutrients'].append({'nutrient': nut, 'amount': amount})
+
+    if 'food_portion.csv' in csvs:
+        for row in _csv_rows(zf, csvs['food_portion.csv']):
+            raw_fdc = (row.get('fdc_id') or '').strip()
+            if not raw_fdc.isdigit():
+                continue
+            food = foods.get(int(raw_fdc))
+            if food is None:
+                continue
+            uid = (row.get('measure_unit_id') or '').strip()
+            food['foodPortions'].append({
+                'id': row.get('id'),
+                'sequenceNumber': row.get('seq_num'),
+                'amount': row.get('amount'),
+                'gramWeight': row.get('gram_weight'),
+                'measureUnit': units.get(uid) or {'name': ''},
+            })
+
+    return list(foods.values())
 
 
 def import_fdc_foundation_foods(
@@ -211,31 +334,87 @@ def import_fdc_foundation_foods(
     set_official: bool = True,
     batch_size: int = 25,
     deactivate_missing: bool = True,
+    cliente_id=_UNSET,
+    on_progress=None,
 ) -> dict:
     """
     Upsert Foundation Foods into NutTabelaNutrientes / NutAlimento / NutAlimentoNutriente.
 
-    Idempotent by (tabela_id, fdc_id). When set_official=True, activates this table
-    and deactivates other nutrient tables so it becomes the primary catalog.
+    Idempotent by (tabela_id, fdc_id). The table belongs to cliente_id (the logged-in
+    nutrition client when omitted). When set_official=True, activates this table and
+    deactivates the other nutrient tables of that same client.
     """
+    final = None
+    for ev in iter_import_fdc_foundation_foods(
+        source,
+        tabela_nome=tabela_nome,
+        set_official=set_official,
+        batch_size=batch_size,
+        deactivate_missing=deactivate_missing,
+        cliente_id=cliente_id,
+    ):
+        if ev.get('_final'):
+            final = {k: v for k, v in ev.items() if k != '_final'}
+        elif on_progress:
+            on_progress(ev)
+    if final is None:
+        raise RuntimeError('Importação não retornou resultado')
+    return final
+
+
+def iter_import_fdc_foundation_foods(
+    source: Union[str, Path, BinaryIO],
+    *,
+    tabela_nome: str = DEFAULT_TABELA_NOME,
+    set_official: bool = True,
+    batch_size: int = 25,
+    deactivate_missing: bool = True,
+    cliente_id=_UNSET,
+):
+    """Yield stage events, then a final dict marked with _final."""
     from nutricao_service import _ensure_nutricao_columns
 
+    if cliente_id is _UNSET:
+        from nutricao_tenant import write_cliente_id
+        cliente_id = write_cliente_id()
+
+    yield {'etapa': 'preparando', 'mensagem': 'Preparando a importação'}
     _ensure_nutricao_columns()
+    yield {'etapa': 'lendo', 'mensagem': 'Lendo o arquivo'}
     foods = load_foundation_foods(source)
+    total = len(foods)
+    yield {
+        'etapa': 'preparando',
+        'mensagem': f'{total} alimentos encontrados. Preparando a tabela',
+        'atual': 0,
+        'total': total,
+    }
     nome_tab = (tabela_nome or DEFAULT_TABELA_NOME).strip()
     if not nome_tab:
         raise ValueError('Nome da tabela é obrigatório')
 
-    tab = NutTabelaNutrientes.query.filter_by(nome=nome_tab).first()
+    q = NutTabelaNutrientes.query.filter(NutTabelaNutrientes.nome == nome_tab)
+    if cliente_id is not None:
+        q = q.filter(NutTabelaNutrientes.cliente_id == cliente_id)
+    else:
+        q = q.filter(NutTabelaNutrientes.cliente_id.is_(None))
+    tab = q.first()
     if not tab:
-        tab = NutTabelaNutrientes(nome=nome_tab, ativo=True)
+        tab = NutTabelaNutrientes(nome=nome_tab, ativo=True, cliente_id=cliente_id)
         db.session.add(tab)
         db.session.flush()
     else:
         tab.ativo = True
+        if cliente_id is not None and not tab.cliente_id:
+            tab.cliente_id = cliente_id
 
     if set_official:
-        for other in NutTabelaNutrientes.query.filter(NutTabelaNutrientes.id != tab.id).all():
+        others = NutTabelaNutrientes.query.filter(NutTabelaNutrientes.id != tab.id)
+        if cliente_id is not None:
+            others = others.filter(NutTabelaNutrientes.cliente_id == cliente_id)
+        else:
+            others = others.filter(NutTabelaNutrientes.cliente_id.is_(None))
+        for other in others.all():
             other.ativo = False
 
     existing = {
@@ -252,6 +431,12 @@ def import_fdc_foundation_foods(
     now = datetime.utcnow()
 
     for i, food in enumerate(foods, 1):
+        yield {
+            'etapa': 'gravando',
+            'atual': i,
+            'total': total,
+            'mensagem': f'Gravando alimentos ({i} de {total})',
+        }
         fdc_id = int(food['fdcId'])
         seen_fdc.add(fdc_id)
         desc = (food.get('description') or f'FDC {fdc_id}').strip()
@@ -302,11 +487,14 @@ def import_fdc_foundation_foods(
                 alim.ultima_alteracao = now
                 deactivated += 1
 
+    yield {'etapa': 'concluindo', 'atual': total, 'total': total, 'mensagem': 'Finalizando a gravação'}
     db.session.commit()
-    return {
+    yield {
+        '_final': True,
         'ok': True,
         'tabela_id': tab.id,
         'tabela_nome': tab.nome,
+        'cliente_id': tab.cliente_id,
         'foods_source': len(foods),
         'created': created,
         'updated': updated,

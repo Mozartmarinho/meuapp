@@ -61,6 +61,10 @@ from nutricao_service import (
     garantir_acompanhantes_do_dia,
     normalizar_tipo_lancamento,
     list_clinicas,
+    list_alas,
+    list_andares,
+    definir_locais_clinica,
+    nomes_clinicas_por_local,
     list_grupos_clinica,
     nomes_clinicas_do_grupo,
     list_enfermarias,
@@ -685,6 +689,8 @@ def dashboard():
         mapa_linhas=[],
         data_mapa=data_ref.isoformat(),
         clinicas=_list_clinicas_db(somente_ativas=True),
+        alas=list_alas(),
+        andares=list_andares(),
         enfermarias=list_enfermarias(somente_ativas=True),
         dietas=_list_dietas_db(),
         total_pacientes=scoped_query(NutPaciente).filter(
@@ -1316,6 +1322,9 @@ def api_mapa_get():
     uma = str(request.args.get('uma') or '').strip().lower() in ('1', 'true', 'sim', 'on')
     grupo = (request.args.get('grupo_clinica') or '').strip()
     clinica = (request.args.get('clinica') or '').strip()
+    ala = (request.args.get('ala') or '').strip()
+    andar = (request.args.get('andar') or '').strip()
+    nomes_local = nomes_clinicas_por_local(ala, andar)
     if uma:
         garantir_mapa_do_dia(data_ref)
         separar_lancamentos_uma(data_ref)
@@ -1323,21 +1332,34 @@ def api_mapa_get():
             'ok': True,
             'uma': True,
             'data': data_ref.isoformat(),
-            'linhas': listar_linhas_mapa_uma(data_ref),
+            'linhas': listar_linhas_mapa_uma(data_ref, clinicas_nomes=nomes_local),
             'avisos_alta': listar_avisos_alta_mapa(data_ref, garantir=False),
         })
-    # Clínica/grupo: a tela só usa a grade. Não serializa o hospital inteiro.
-    if grupo or clinica:
+    # Clínica/grupo/ala/andar: a tela só usa a grade. Não serializa o hospital inteiro.
+    if grupo or clinica or nomes_local is not None:
         garantir_mapa_do_dia(data_ref)
         separar_lancamentos_uma(data_ref)
         if grupo == '__todas__' or clinica == '__todas__':
-            grade = montar_grade_leitos_mapa(data_ref, clinica_nome='__todas__')
+            if nomes_local is None:
+                grade = montar_grade_leitos_mapa(data_ref, clinica_nome='__todas__')
+            else:
+                grade = montar_grade_leitos_mapa(data_ref, clinica_nomes=nomes_local)
         elif grupo:
             gid = int(grupo) if grupo.isdigit() else None
             nomes = nomes_clinicas_do_grupo(grupo_id=gid, grupo_nome=None if gid else grupo)
+            if nomes_local is not None:
+                permitidos = {(n or '').strip().upper() for n in nomes_local}
+                nomes = [n for n in nomes if (n or '').strip().upper() in permitidos]
             grade = montar_grade_leitos_mapa(data_ref, clinica_nomes=nomes)
+        elif clinica:
+            if nomes_local is not None and clinica.upper() not in {
+                (n or '').strip().upper() for n in nomes_local
+            }:
+                grade = []
+            else:
+                grade = montar_grade_leitos_mapa(data_ref, clinica_nome=clinica)
         else:
-            grade = montar_grade_leitos_mapa(data_ref, clinica_nome=clinica)
+            grade = montar_grade_leitos_mapa(data_ref, clinica_nomes=nomes_local or [])
         return jsonify({
             'ok': True,
             'data': data_ref.isoformat(),
@@ -1858,6 +1880,8 @@ def clinicas():
     return render_template(
         'nutricao_clinicas.html',
         clinicas=_list_clinicas_db(somente_ativas=False),
+        alas=list_alas(),
+        andares=list_andares(),
         **active('cadastro_clinicas')
     )
 
@@ -1880,6 +1904,13 @@ def api_clinicas():
         )
         _tag_cliente(row)
         db.session.add(row)
+        db.session.flush()
+        if isinstance(d.get('alas'), list) or isinstance(d.get('andares'), list):
+            definir_locais_clinica(
+                row,
+                alas=d.get('alas') if isinstance(d.get('alas'), list) else None,
+                andares=d.get('andares') if isinstance(d.get('andares'), list) else None,
+            )
         db.session.commit()
         return jsonify({'ok': True, 'id': row.id, 'clinica': row.to_dict()})
     somente_ativas = str(request.args.get('ativas', '')).lower() in ('1', 'true', 'sim')
@@ -1913,6 +1944,9 @@ def api_clinica_ops(cid):
                 ),
             }), 409
         row.grupos_clinica = []
+        row.alas = []
+        row.andares = []
+        db.session.flush()
         db.session.delete(row)
         db.session.commit()
         return jsonify({'ok': True})
@@ -1932,6 +1966,12 @@ def api_clinica_ops(cid):
         row.centro_custo = (d.get('centro_custo') or '').strip() or None
     if 'ativo' in d:
         row.ativo = bool(d.get('ativo'))
+    if isinstance(d.get('alas'), list) or isinstance(d.get('andares'), list):
+        definir_locais_clinica(
+            row,
+            alas=d.get('alas') if isinstance(d.get('alas'), list) else None,
+            andares=d.get('andares') if isinstance(d.get('andares'), list) else None,
+        )
     db.session.commit()
     return jsonify({'ok': True, 'clinica': row.to_dict()})
 
@@ -3083,30 +3123,59 @@ def api_import_fdc_tabela():
     kwargs = {
         'tabela_nome': tabela_nome or DEFAULT_TABELA_NOME,
         'set_official': set_official,
+        'cliente_id': write_cliente_id(),
     }
-    try:
-        if upload and upload.filename:
-            raw = upload.read()
-            if not raw:
-                return jsonify({'ok': False, 'error': 'Arquivo vazio'}), 400
-            buf = io.BytesIO(raw)
-            buf.name = upload.filename
-            result = import_tabela_fdc(buf, **kwargs)
-        elif path:
-            result = import_tabela_fdc(path, **kwargs)
-        else:
-            return jsonify({
-                'ok': False,
-                'error': 'Envie um arquivo ZIP/JSON (campo file) ou informe path no servidor',
-            }), 400
-        return jsonify(result)
-    except FileNotFoundError as e:
-        return jsonify({'ok': False, 'error': str(e)}), 404
-    except ValueError as e:
-        return jsonify({'ok': False, 'error': str(e)}), 400
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'ok': False, 'error': f'Falha na importação: {e}'}), 500
+    if upload and upload.filename:
+        raw = upload.read()
+        if not raw:
+            return jsonify({'ok': False, 'error': 'Arquivo vazio'}), 400
+        buf = io.BytesIO(raw)
+        buf.name = upload.filename
+        source = buf
+    elif path:
+        source = path
+    else:
+        return jsonify({
+            'ok': False,
+            'error': 'Envie um arquivo ZIP/JSON (campo file) ou informe path no servidor',
+        }), 400
+
+    from flask import Response, stream_with_context
+    from nutricao_fdc_import import iter_import_fdc_foundation_foods
+
+    def generate():
+        # Empurra o primeiro bloco para o navegador não ficar sem a etapa inicial.
+        yield ' ' * 2048 + '\n'
+        try:
+            for ev in iter_import_fdc_foundation_foods(source, **kwargs):
+                if ev.get('_final'):
+                    ev = {k: v for k, v in ev.items() if k != '_final'}
+                    ev['etapa'] = 'concluido'
+                    ev['mensagem'] = 'Concluído'
+                yield json.dumps(ev, ensure_ascii=False) + '\n'
+        except FileNotFoundError as e:
+            yield json.dumps({
+                'ok': False, 'etapa': 'erro', 'error': str(e), 'mensagem': str(e),
+            }, ensure_ascii=False) + '\n'
+        except ValueError as e:
+            yield json.dumps({
+                'ok': False, 'etapa': 'erro', 'error': str(e), 'mensagem': str(e),
+            }, ensure_ascii=False) + '\n'
+        except Exception as e:
+            db.session.rollback()
+            msg = f'Falha na importação: {e}'
+            yield json.dumps({
+                'ok': False, 'etapa': 'erro', 'error': msg, 'mensagem': msg,
+            }, ensure_ascii=False) + '\n'
+
+    return Response(
+        stream_with_context(generate()),
+        mimetype='application/x-ndjson',
+        headers={
+            'Cache-Control': 'no-cache',
+            'X-Accel-Buffering': 'no',
+        },
+    )
 
 
 @nutricao.route('/nutricao/api/alimentos', methods=['GET', 'POST'])

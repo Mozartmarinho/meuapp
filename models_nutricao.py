@@ -31,6 +31,61 @@ nut_clinica_enfermarias = db.Table(
 )
 
 
+class NutAla(db.Model):
+    """Ala hospitalar reutilizável no cadastro de clínicas."""
+    __tablename__ = 'nut_alas'
+    __table_args__ = (
+        db.UniqueConstraint('cliente_id', 'nome', name='uq_nut_alas_cliente_nome'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    cliente_id = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=True, index=True)
+    nome = db.Column(db.String(80), nullable=False)
+    ativo = db.Column(db.Boolean, default=True)
+    data_criacao = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'nome': self.nome or '',
+            'ativo': bool(self.ativo),
+        }
+
+
+class NutAndar(db.Model):
+    """Andar hospitalar reutilizável no cadastro de clínicas."""
+    __tablename__ = 'nut_andares'
+    __table_args__ = (
+        db.UniqueConstraint('cliente_id', 'nome', name='uq_nut_andares_cliente_nome'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    cliente_id = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=True, index=True)
+    nome = db.Column(db.String(80), nullable=False)
+    ativo = db.Column(db.Boolean, default=True)
+    data_criacao = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'nome': self.nome or '',
+            'ativo': bool(self.ativo),
+        }
+
+
+nut_clinica_alas = db.Table(
+    'nut_clinica_alas',
+    db.Column('clinica_id', db.Integer, db.ForeignKey('nut_clinicas.id', ondelete='CASCADE'), primary_key=True),
+    db.Column('ala_id', db.Integer, db.ForeignKey('nut_alas.id', ondelete='CASCADE'), primary_key=True),
+)
+
+nut_clinica_andares = db.Table(
+    'nut_clinica_andares',
+    db.Column('clinica_id', db.Integer, db.ForeignKey('nut_clinicas.id', ondelete='CASCADE'), primary_key=True),
+    db.Column('andar_id', db.Integer, db.ForeignKey('nut_andares.id', ondelete='CASCADE'), primary_key=True),
+)
+
+
 class NutClinica(db.Model):
     """Clínica (unidade/setor) usada no mapa e nos cadastros."""
     __tablename__ = 'nut_clinicas'
@@ -51,6 +106,18 @@ class NutClinica(db.Model):
         back_populates='clinicas',
         order_by='NutEnfermaria.nome',
     )
+    alas = db.relationship(
+        'NutAla',
+        secondary=nut_clinica_alas,
+        lazy='select',
+        order_by='NutAla.nome',
+    )
+    andares = db.relationship(
+        'NutAndar',
+        secondary=nut_clinica_andares,
+        lazy='select',
+        order_by='NutAndar.nome',
+    )
 
     def to_dict(self, include_enfermarias=False):
         data = {
@@ -58,6 +125,8 @@ class NutClinica(db.Model):
             'nome': self.nome,
             'centro_custo': self.centro_custo or '',
             'ativo': bool(self.ativo),
+            'alas': [a.nome for a in (self.alas or []) if (a.nome or '').strip()],
+            'andares': [a.nome for a in (self.andares or []) if (a.nome or '').strip()],
         }
         if include_enfermarias:
             data['enfermaria_ids'] = [e.id for e in self.enfermarias]
