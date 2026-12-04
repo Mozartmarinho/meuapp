@@ -50,7 +50,7 @@ def _round(valor, casas=1):
     return round(float(valor), casas)
 
 
-CAMPOS_EXTRAS = ('temperatura', 'periodo_perda_meses', 'ptn_g_kg')
+CAMPOS_EXTRAS = ('temperatura', 'periodo_perda_meses', 'ptn_g_kg', 'idade_informada')
 MARCADORES_PESO = ('edema', 'ascite', 'acamado')
 
 
@@ -92,92 +92,71 @@ def salvar_parametros_analise(payload, cliente_id=None):
     return cfg
 
 
-def classificar_imc_nrs(imc):
+def classificar_imc_nrs(imc, perda_pct=None):
     """Leitura do IMC pela Triagem de Risco Nutricional (NRS 2002, Kondrup 2003).
 
-    Etapa 1: IMC < 20,5 kg/m² é resposta "sim" e leva à triagem final.
+    Etapa 1: IMC < 20,5 kg/m² é resposta "sim" (triagem positiva) e leva à triagem final.
     Etapa 2 (deterioração do estado nutricional): IMC 18,5 a 20,5 com piora das
     condições gerais pontua 2 (moderado); IMC < 18,5 com piora pontua 3 (grave).
+    Havendo perda de peso calculada, ela entra no texto (pergunta 2 da etapa 1).
     """
     if imc is None:
         return None
     if imc < 18.5:
-        return {
+        saida = {
             'nivel': 'grave',
             'triagem_inicial': 'sim',
             'pontos': 3,
-            'texto': 'IMC < 18,5 kg/m²: triagem inicial SIM. Na triagem final, '
+            'texto': 'IMC < 18,5 kg/m²: triagem positiva (etapa 1 SIM). Na triagem final, '
                      'com piora das condições gerais, pontua 3 (grave).',
         }
-    if imc < 20.5:
-        return {
+    elif imc < 20.5:
+        saida = {
             'nivel': 'moderado',
             'triagem_inicial': 'sim',
             'pontos': 2,
-            'texto': 'IMC de 18,5 a 20,5 kg/m²: triagem inicial SIM. Na triagem final, '
+            'texto': 'IMC de 18,5 a 20,5 kg/m²: triagem positiva (etapa 1 SIM). Na triagem final, '
                      'com piora das condições gerais, pontua 2 (moderado).',
         }
-    return {
-        'nivel': 'ausente',
-        'triagem_inicial': 'nao',
-        'pontos': 0,
-        'texto': 'IMC ≥ 20,5 kg/m²: pelo IMC a triagem inicial é NÃO. '
-                 'Confira perda de peso, ingestão e gravidade da doença.',
-    }
+    else:
+        saida = {
+            'nivel': 'ausente',
+            'triagem_inicial': 'nao',
+            'pontos': 0,
+            'texto': 'IMC ≥ 20,5 kg/m²: pelo IMC a triagem inicial é NÃO. '
+                     'Confira perda de peso, ingestão e gravidade da doença.',
+        }
+    perda = calc.num(perda_pct)
+    if perda is not None and perda > 0:
+        saida['texto'] += f' Perda de peso calculada: {calc.fmt(perda)}% (responde SIM à perda de peso recente).'
+    return saida
+
+
+NRS_OPCOES = tuple(range(0, 8))
+
+
+def classificar_nrs(pontos):
+    """NRS 2002 final: ≥ 3 pontos = risco nutricional."""
+    try:
+        p = int(pontos)
+    except (TypeError, ValueError):
+        return None
+    if p not in NRS_OPCOES:
+        return None
+    if p >= 3:
+        return {'pontos': p, 'nivel': 'alerta', 'texto': f'{p} pontos: em risco nutricional, iniciar terapia nutricional'}
+    return {'pontos': p, 'nivel': 'ok', 'texto': f'{p} pontos: sem risco, reavaliar semanalmente'}
 
 
 def calcular_avaliacao(dados, macros=None, parametros=None):
-    """IMC, peso teórico, perda de peso, GEB (Harris-Benedict), GET e pregas.
+    """Tudo o que a tela mostra, a partir de nutricao_calculos.calcular_necessidades.
 
-    Os campos que já existiam mantêm o mesmo cálculo e arredondamento; as
-    classificações e alertas novos vêm de nutricao_calculos.avaliar.
+    Os números ficam no topo (imc, geb, get...) e, por campo, em 'campos'
+    ({valor, auto, origem, regra, avisos}) para a tela saber o que é automático.
     """
     cfg = calc.normalizar_parametros(parametros)
-    peso = _num(dados.get('peso_atual'))
-    altura = _num(dados.get('estatura_cm'))
-    habitual = _num(dados.get('peso_habitual'))
-    sexo = (dados.get('sexo') or '').strip().upper()[:1]
-    idade = _num(dados.get('idade'))
-    fat_at = _num(dados.get('fator_atividade')) or 1.2
-    fat_inj = _num(dados.get('fator_injuria')) or 1.0
-    # Fator térmico digitado vale; vazio usa o da temperatura (se informada) ou 1.
-    fat_term = _num(dados.get('fator_termico')) or calc.fator_termico(dados.get('temperatura'), cfg) or 1.0
-
-    imc = None
-    peso_teorico = None
-    if altura and altura > 0:
-        metros = altura / 100.0
-        peso_teorico = _round(cfg['peso_teorico_imc'] * metros * metros, 1)
-        if peso and peso > 0:
-            imc = _round(peso / (metros * metros), 2)
-    perda = None
-    if habitual and habitual > 0 and peso is not None:
-        perda = _round((habitual - peso) / habitual * 100.0, 1)
-
-    geb = None
-    if peso and altura and idade is not None and sexo in ('M', 'F'):
-        if sexo == 'M':
-            geb = 66.4730 + (13.7516 * peso) + (5.0033 * altura) - (6.7550 * idade)
-        else:
-            geb = 655.0955 + (9.5634 * peso) + (1.8496 * altura) - (4.6756 * idade)
-        geb = _round(geb, 1)
-    get = _round(geb * fat_at * fat_inj * fat_term, 1) if geb is not None else None
-    get_kg = _round(get / peso, 1) if get is not None and peso else None
-
-    pregas = [_num(dados.get(k)) for k in (
-        'prega_biceps', 'prega_triceps', 'prega_subescapular', 'prega_suprailiaca',
-    )]
-    gordura = None
-    if all(p is not None for p in pregas):
-        gordura = _round((sum(pregas) * 0.153) + 5.783, 1)
-    cmb = None
-    circ = _num(dados.get('circ_braco'))
-    triceps = _num(dados.get('prega_triceps'))
-    if circ is not None and triceps is not None:
-        cmb = _round(calc.cmb(circ, triceps, cfg['cmb_fator']), 1)
-
-    extra = calc.avaliar(dict(dados, fator_termico=fat_term), cfg, macros)
-    dist = extra['macros']
+    r = calc.avaliar(dados, cfg, macros)
+    dist = r['macros']
     if dist:
         dist = {
             'itens': {
@@ -188,28 +167,16 @@ def calcular_avaliacao(dados, macros=None, parametros=None):
             'vet': _round(dist['vet'], 1),
             'diferenca_kcal': _round(dist['diferenca_kcal'], 1),
         }
-    vet_get = extra['vet_get']
-    return {
-        'imc': imc,
-        'imc_nrs': classificar_imc_nrs(imc),
-        'imc_classificacao': extra['imc_classificacao'],
-        'peso_teorico': peso_teorico,
-        'perda_peso': perda,
-        'fator_termico_sugerido': _round(extra['fator_termico_sugerido'], 2),
-        'fator_termico_usado': _round(fat_term, 2),
-        'geb': geb,
-        'get': get,
-        'get_kg': get_kg,
-        'gordura': gordura,
-        'cmb': cmb,
-        'abdomen_classificacao': extra['abdomen_classificacao'],
-        'ptn_g_kg': extra['ptn_g_kg'],
-        'ptn_g_dia': _round(extra['ptn_g_dia'], 1),
-        'ptn_dieta_g_kg': _round(extra['ptn_dieta_g_kg'], 2),
+    vet_get = r['vet_get']
+    r.update({
+        'imc_nrs': classificar_imc_nrs(r['imc'], r['perda_peso']),
+        'nrs': classificar_nrs(dados.get('nrs')),
+        'ptn_dieta_g_kg': _round(r['ptn_dieta_g_kg'], 2),
         'macros_distribuicao': dist,
         'vet_get': {'kcal': _round(vet_get['kcal'], 1), 'pct': _round(vet_get['pct'], 1)} if vet_get else None,
-        'alertas': extra['alertas'],
-    }
+    })
+    r.pop('macros', None)
+    return r
 
 
 def macros_da_dieta(nome_dieta, volume_pct=100):
@@ -380,13 +347,39 @@ def avaliacao_dict(row, contexto=None, parametros=None):
         dados[campo] = extras.get(campo)
     for campo in MARCADORES_PESO:
         dados[campo] = bool(extras.get(campo))
+    nrs = classificar_nrs(extras.get('nrs'))
+    dados['nrs'] = nrs['pontos'] if nrs else ''
     if contexto:
         dados['sexo'] = contexto.get('sexo') or ''
         dados['idade'] = contexto.get('idade')
         dados['dieta'] = contexto.get('dieta') or ''
+    informada = dados.get('idade_informada')
+    if isinstance(informada, float) and informada.is_integer():
+        dados['idade_informada'] = informada = int(informada)
+    if dados.get('idade') is None and informada is not None:
+        dados['idade'] = informada
+    cfg = parametros if parametros is not None else parametros_analise()
+    dados['manuais'] = _manuais_salvos(extras, dados, cfg)
     dados['macros'] = macros_da_dieta(dados.get('dieta'), dados.get('volume_pct'))
-    dados['calculo'] = calcular_avaliacao(dados, dados['macros'], parametros if parametros is not None else parametros_analise())
+    dados['calculo'] = calcular_avaliacao(dados, dados['macros'], cfg)
     return dados
+
+
+def _manuais_salvos(extras, dados, cfg):
+    """Campos editados à mão. Avaliações antigas (sem a lista) são deduzidas:
+    o que foi gravado diferente do automático conta como digitado."""
+    if isinstance(extras.get('manuais'), list):
+        return [c for c in extras['manuais'] if c in calc.CAMPOS_EDITAVEIS]
+    auto = calc.calcular_necessidades(dict(dados, manuais=[]), cfg)['campos']
+    manuais = []
+    for campo in calc.CAMPOS_EDITAVEIS:
+        salvo = calc.num(dados.get(campo))
+        if salvo is None:
+            continue
+        valor_auto = auto[campo]['valor']
+        if valor_auto is None or abs(salvo - valor_auto) > 0.005:
+            manuais.append(campo)
+    return manuais
 
 
 def mapa_cozinha(data_ref, clinica=None):
@@ -467,8 +460,6 @@ def salvar_avaliacao(dados, data_ref, contexto):
     row.fator_atividade = _num(dados.get('fator_atividade')) or 1.2
     row.fator_injuria = _num(dados.get('fator_injuria')) or 1.0
     row.fator_termico = _num(dados.get('fator_termico')) or 1.0
-    asg = (dados.get('asg') or '').strip().upper()[:1]
-    row.asg = asg if asg in ('A', 'B', 'C') else None
     row.freq_cardiaca = (dados.get('freq_cardiaca') or '').strip()[:20] or None
     row.freq_respiratoria = (dados.get('freq_respiratoria') or '').strip()[:20] or None
     row.pressao_arterial = (dados.get('pressao_arterial') or '').strip()[:20] or None
@@ -492,6 +483,8 @@ def salvar_avaliacao(dados, data_ref, contexto):
                 limpo[chave] = str(valor).strip()[:40]
     row.laboratoriais = json.dumps(limpo, ensure_ascii=False)
     extras = {}
+    if (contexto or {}).get('idade') is None and _num(dados.get('idade')) is not None:
+        dados = dict(dados, idade_informada=dados.get('idade'))
     for campo in CAMPOS_EXTRAS:
         valor = _num(dados.get(campo))
         if valor is not None:
@@ -499,7 +492,13 @@ def salvar_avaliacao(dados, data_ref, contexto):
     for campo in MARCADORES_PESO:
         if calc.marcado(dados.get(campo)):
             extras[campo] = True
+    nrs = classificar_nrs(dados.get('nrs'))
+    if nrs:
+        extras['nrs'] = nrs['pontos']
+    if 'manuais' in dados:
+        extras['manuais'] = sorted(calc._manuais(dados))
     row.extras = json.dumps(extras, ensure_ascii=False)
+    sexo = (dados.get('sexo') or '').strip().upper()[:1]
     if paciente_id and row.data_avaliacao:
         paciente = NutPaciente.query.get(int(paciente_id))
         if paciente:
@@ -507,6 +506,9 @@ def salvar_avaliacao(dados, data_ref, contexto):
                 paciente.peso_kg = row.peso_atual
             if row.estatura_cm is not None:
                 paciente.altura_cm = row.estatura_cm
+            # Sexo escolhido na própria tela completa o cadastro que estava sem.
+            if sexo in ('M', 'F') and (paciente.sexo or '').strip().upper() not in ('M', 'F'):
+                paciente.sexo = sexo
     db.session.commit()
     return row
 

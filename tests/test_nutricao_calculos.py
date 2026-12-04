@@ -27,7 +27,8 @@ class FormulasTest(unittest.TestCase):
     def test_classificacao_imc_idoso_configuravel(self):
         self.assertEqual(c.classificar_imc(21.5, 70)['faixa'], 'baixo_peso')
         self.assertEqual(c.classificar_imc(24, 70)['faixa'], 'eutrofia')
-        self.assertEqual(c.classificar_imc(28, 70)['faixa'], 'excesso')
+        self.assertEqual(c.classificar_imc(27, 70)['faixa'], 'eutrofia')
+        self.assertEqual(c.classificar_imc(28, 70)['faixa'], 'sobrepeso')
         cfg = c.normalizar_parametros({'imc': {'idoso_baixo_peso': 23}})
         self.assertEqual(c.classificar_imc(22.5, 70, cfg)['faixa'], 'baixo_peso')
         # Sem idade conta como adulto.
@@ -41,12 +42,13 @@ class FormulasTest(unittest.TestCase):
         self.assertAlmostEqual(c.perda_peso_pct(80, 72), 10.0)
 
     def test_alerta_perda_por_periodo(self):
-        self.assertEqual(c.alerta_perda_peso(6, 1)['nivel'], 'alerta')        # > 5% em 1 mês
-        self.assertIsNone(c.alerta_perda_peso(5, 1))
-        self.assertEqual(c.alerta_perda_peso(8, 3)['nivel'], 'alerta')        # > 7,5% em 3 meses
+        self.assertEqual(c.alerta_perda_peso(5, 1)['nivel'], 'alerta')        # ≥ 5% em 1 mês
+        self.assertIsNone(c.alerta_perda_peso(4.9, 1))
+        self.assertEqual(c.alerta_perda_peso(7.5, 3)['nivel'], 'alerta')      # ≥ 7,5% em 3 meses
         self.assertIsNone(c.alerta_perda_peso(7, 2))                          # 2 meses usa a janela de 3
-        self.assertEqual(c.alerta_perda_peso(10.5, 6)['nivel'], 'alerta')     # > 10% em 6 meses
-        self.assertIsNone(c.alerta_perda_peso(10, 6))
+        self.assertEqual(c.alerta_perda_peso(10, 6)['nivel'], 'alerta')       # ≥ 10% em 6 meses
+        self.assertIsNone(c.alerta_perda_peso(9.9, 6))
+        self.assertIn('clinicamente significativa', c.alerta_perda_peso(5, 1)['texto'])
         self.assertEqual(c.alerta_perda_peso(21, 12)['nivel'], 'alerta')      # > 20% em 1 ano
         self.assertEqual(c.alerta_perda_peso(10, None)['nivel'], 'info')      # sem período
         self.assertIsNone(c.alerta_perda_peso(-3, 1))                         # ganhou peso
@@ -162,13 +164,168 @@ class ParametrosTest(unittest.TestCase):
         }, macros={'vet': 1800, 'hc': 250, 'ptn': 70, 'lip': 50})
         self.assertAlmostEqual(r['fator_termico_sugerido'], 1.13)
         self.assertAlmostEqual(r['fator_termico_usado'], 1.13)
-        self.assertEqual(r['ptn_g_dia'], 105)
+        # Edema: o peso das fórmulas passa a ser o habitual (80 kg).
+        self.assertEqual(r['peso_calculado'], 80)
+        self.assertEqual(r['ptn_g_dia'], 120)
         self.assertEqual(r['abdomen_classificacao']['faixa'], 'alto')
         textos = ' '.join(a['texto'] for a in r['alertas'])
         for trecho in ('edema', 'Perda de 12,5%', 'Panturrilha', 'Abdômen'):
             self.assertIn(trecho, textos)
         self.assertLess(r['vet_get']['kcal'], 0)
         self.assertFalse(any(isinstance(v, float) and math.isnan(v) for v in r.values()))
+
+
+
+def campos(entrada, cfg=None):
+    return c.calcular_necessidades(entrada, cfg)['campos']
+
+
+def valor(entrada, nome, cfg=None):
+    return campos(entrada, cfg)[nome]['valor']
+
+
+MULHER_89 = {'sexo': 'F', 'idade': 89, 'peso_atual': 60, 'estatura_cm': 164,
+             'fator_atividade': 1.2, 'fator_injuria': 1, 'fator_termico': 1, 'manuais': []}
+
+
+class CalcularNecessidadesTest(unittest.TestCase):
+    def test_exemplo_do_documento_mulher_89_anos(self):
+        r = campos(MULHER_89)
+        self.assertEqual(r['imc']['valor'], 22.31)
+        self.assertEqual(r['peso_teorico']['valor'], 59.2)
+        self.assertEqual(r['peso_calculado']['valor'], 60)
+        self.assertEqual(r['geb']['valor'], 1019)
+        self.assertEqual(r['get']['valor'], 1223)
+        self.assertEqual(r['get_kg']['valor'], 20.4)
+        self.assertTrue(all(cp['origem'] == 'auto' for cp in r.values()))
+        self.assertTrue(all(isinstance(cp['avisos'], list) for cp in r.values()))
+
+    def test_homem_mifflin(self):
+        r = campos({'sexo': 'M', 'idade': 40, 'peso_atual': 70, 'estatura_cm': 170, 'manuais': []})
+        # 10×70 + 6,25×170 − 5×40 + 5 = 1567,5 → 1568
+        self.assertEqual(r['geb']['valor'], 1568)
+        self.assertEqual(r['get']['valor'], 1882)       # 1568 × 1,2 = 1881,6
+        self.assertEqual(r['get_kg']['valor'], 26.9)
+        self.assertEqual(r['imc']['valor'], 24.22)
+
+    def test_sexo_nao_informado_nao_calcula_geb(self):
+        r = campos(dict(MULHER_89, sexo=''))
+        self.assertIsNone(r['geb']['valor'])
+        self.assertIsNone(r['get']['valor'])
+        self.assertIsNone(r['get_kg']['valor'])
+        self.assertIn('Informe o sexo para calcular o GEB', r['geb']['avisos'])
+        self.assertEqual(r['imc']['valor'], 22.31)      # o resto continua calculando
+        self.assertIsNone(valor(dict(MULHER_89, sexo='O'), 'geb'))
+
+    def test_harris_benedict_configuravel(self):
+        cfg = c.normalizar_parametros({'geb_formula': 'harris-benedict'})
+        r = campos({'sexo': 'M', 'idade': 40, 'peso_atual': 70, 'estatura_cm': 170, 'manuais': []}, cfg)
+        self.assertEqual(r['geb']['valor'], 1609)       # 1609,4
+        self.assertEqual(r['get']['valor'], 1931)       # 1609 × 1,2 = 1930,8
+        self.assertEqual(c.normalizar_parametros({'geb_formula': 'outra'})['geb_formula'], 'mifflin')
+
+    def test_imc_30_usa_peso_ajustado(self):
+        r = campos({'sexo': 'M', 'idade': 50, 'peso_atual': 100, 'estatura_cm': 170, 'manuais': []})
+        self.assertEqual(r['imc']['valor'], 34.6)
+        teorico = r['peso_teorico']['valor']            # 22 × 1,7² = 63,6
+        self.assertEqual(teorico, 63.6)
+        self.assertEqual(r['peso_calculado']['valor'], 72.7)   # 63,6 + 0,25 × 36,4
+        self.assertIn('ajustado', r['peso_calculado']['regra'])
+        # GEB com o peso ajustado: 727 + 1062,5 − 250 + 5 = 1544,5 → 1545
+        self.assertEqual(r['geb']['valor'], 1545)
+
+    def test_edema_ou_ascite(self):
+        com_habitual = campos(dict(MULHER_89, edema=True, peso_habitual=55))
+        self.assertEqual(com_habitual['peso_calculado']['valor'], 55)
+        self.assertIn('Peso pode não ser confiável', com_habitual['peso_calculado']['avisos'])
+        self.assertIn('habitual', com_habitual['peso_calculado']['regra'])
+        sem_habitual = campos(dict(MULHER_89, ascite='on'))
+        self.assertEqual(sem_habitual['peso_calculado']['valor'], 59.2)
+        self.assertIn('teórico', sem_habitual['peso_calculado']['regra'])
+        # Edema vence o IMC ≥ 30.
+        obeso = campos({'peso_atual': 100, 'estatura_cm': 170, 'edema': True, 'manuais': []})
+        self.assertEqual(obeso['peso_calculado']['valor'], 63.6)
+
+    def test_febre_fator_termico(self):
+        r = campos(dict(MULHER_89, temperatura=38.5))
+        self.assertEqual(r['fator_termico']['valor'], 1.2)   # 1 + 0,13 × 1,5 = 1,195 → 1,20
+        self.assertEqual(r['get']['valor'], 1467)            # 1019 × 1,2 × 1,195
+        self.assertEqual(valor(dict(MULHER_89, temperatura=36.8), 'fator_termico'), 1)
+
+    def test_edicao_manual_nao_e_sobrescrita(self):
+        r = campos(dict(MULHER_89, temperatura=39, fator_termico='1,1', manuais=['fator_termico']))
+        self.assertEqual(r['fator_termico']['valor'], 1.1)
+        self.assertEqual(r['fator_termico']['origem'], 'manual')
+        self.assertEqual(r['fator_termico']['auto'], 1.26)
+        r = campos(dict(MULHER_89, peso_calculado=58, manuais=['peso_calculado']))
+        self.assertEqual(r['peso_calculado']['valor'], 58)
+        self.assertEqual(r['geb']['valor'], 999)             # 1019 − 10 × 2
+        # Fora da lista de manuais o digitado é trocado pelo automático.
+        self.assertEqual(valor(dict(MULHER_89, peso_calculado=58), 'peso_calculado'), 60)
+
+    def test_acamado_sugere_atividade(self):
+        r = campos(dict(MULHER_89, acamado=True, fator_atividade=1.3, manuais=['fator_atividade']))
+        self.assertEqual(r['fator_atividade']['valor'], 1.3)
+        self.assertTrue(any('acamado' in a for a in r['fator_atividade']['avisos']))
+        self.assertEqual(valor(dict(MULHER_89, acamado=True), 'fator_atividade'), 1.2)
+
+    def test_campos_vazios_viram_none(self):
+        r = campos({'peso_atual': '', 'estatura_cm': None, 'idade': '', 'sexo': '', 'manuais': []})
+        for nome in ('imc', 'peso_teorico', 'peso_calculado', 'perda_peso', 'geb', 'get', 'get_kg',
+                     'ptn_g_dia', 'gordura', 'cmb', 'macro_vet', 'adequacao_vet', 'adequacao_ptn'):
+            self.assertIsNone(r[nome]['valor'], nome)
+        for cp in r.values():
+            self.assertFalse(isinstance(cp['valor'], float) and math.isnan(cp['valor']))
+
+    def test_validacao_de_faixas(self):
+        r = c.calcular_necessidades({'peso_atual': '-3', 'estatura_cm': '1700', 'idade': 'abc', 'manuais': []})
+        self.assertIn('peso_atual', r['validacao'])
+        self.assertIn('estatura_cm', r['validacao'])
+        self.assertIn('idade', r['validacao'])
+        self.assertIsNone(r['campos']['imc']['valor'])
+        self.assertEqual(c.calcular_necessidades({'peso_atual': '0', 'manuais': []})['validacao']['peso_atual'],
+                         'Informe um valor maior que zero.')
+
+    def test_perda_de_peso(self):
+        self.assertIsNone(valor(MULHER_89, 'perda_peso'))     # sem peso habitual: "—"
+        r = campos(dict(MULHER_89, peso_habitual=66, periodo_perda_meses=1))
+        self.assertEqual(r['perda_peso']['valor'], 9.1)
+        self.assertIn('Clinicamente significativa', r['perda_peso']['avisos'])
+        r = campos(dict(MULHER_89, peso_habitual=62, periodo_perda_meses=6))
+        self.assertEqual(r['perda_peso']['valor'], 3.2)
+        self.assertEqual(r['perda_peso']['avisos'], [])
+
+    def test_proteina_sugerida(self):
+        r = campos(MULHER_89)
+        self.assertEqual(r['ptn_g_kg']['valor'], 1.0)
+        self.assertEqual(r['ptn_g_dia']['valor'], 60.0)
+        cfg = c.normalizar_parametros({'proteina_sugerida': {'idoso': 1.3}})
+        self.assertEqual(valor(MULHER_89, 'ptn_g_dia', cfg), 78.0)
+
+    def test_gordura_durnin_e_cmb(self):
+        base = dict(MULHER_89, prega_biceps=10, prega_triceps=12, prega_subescapular=14,
+                    prega_suprailiaca=16, circ_braco=30)
+        r = campos(dict(base, sexo='M', idade=40))
+        self.assertEqual(r['gordura']['valor'], 25.1)
+        self.assertEqual(r['cmb']['valor'], 26.2)            # 30 − 0,314 × 12
+        mulher = campos(dict(base, idade=25))
+        self.assertEqual(mulher['gordura']['valor'], 27.4)   # D = 1,1599 − 0,0717 × log10(52)
+        sem_sexo = campos(dict(base, sexo=''))
+        self.assertIsNone(sem_sexo['gordura']['valor'])
+        self.assertTrue(sem_sexo['gordura']['avisos'])
+        self.assertIsNone(valor(dict(MULHER_89, prega_biceps=10), 'gordura'))
+        self.assertIsNone(valor(MULHER_89, 'cmb'))
+
+    def test_adequacao_da_dieta(self):
+        macros = {'vet': 1200, 'hc': 150, 'lip': 40, 'ptn': 50}
+        r = campos(dict(MULHER_89, macros=macros))
+        self.assertEqual(r['macro_vet']['valor'], 1200)
+        self.assertEqual(r['adequacao_vet']['valor'], 98.1)  # 1200 ÷ 1223
+        self.assertEqual(r['adequacao_vet']['nivel'], 'ok')
+        self.assertEqual(r['adequacao_ptn']['valor'], 83.3)  # 50 ÷ 60
+        self.assertEqual(r['adequacao_ptn']['nivel'], 'atencao')
+        sem_dieta = campos(MULHER_89)
+        self.assertIsNone(sem_dieta['adequacao_vet']['valor'])
 
 
 if __name__ == '__main__':

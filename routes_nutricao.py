@@ -5190,6 +5190,8 @@ def api_analise_salvar():
         d.setdefault('dieta', ctx.get('dieta'))
     row = salvar_avaliacao(d, data_ref, ctx)
     _marcar_auditoria_mapa(ctx.get('mapa_id'))
+    # Relê o paciente: o sexo escolhido na tela pode ter acabado de ser gravado.
+    ctx = contexto_paciente(ctx.get('mapa_id'), ctx.get('paciente_id')) or ctx
     return jsonify({'ok': True, 'avaliacao': avaliacao_dict(row, ctx)})
 
 
