@@ -206,7 +206,7 @@
           <input type="checkbox" id="fFdcOfficial" checked>
           Definir como tabela oficial (desativa as demais deste cliente)
         </label>
-        <p class="nut-hint">A importação grava a tabela no cliente da sessão, atualiza pelo identificador FDC e pode demorar alguns minutos. O CSV de outubro/2026 precisa ser o arquivo corrigido (cerca de 4 MB).</p>
+        <p class="nut-hint">A importação grava a tabela no cliente da sessão, atualiza pelo identificador FDC e pode demorar alguns minutos. Aceita o ZIP CSV corrigido de outubro/2026 (cerca de 4 MB) ou o ZIP JSON FoodData_Central_foundation_food_json_….zip (FoundationFoods).</p>
         <div id="impProgresso" class="nut-imp-progresso" hidden>
           <div class="nut-imp-tempo" id="impTempo">00:00</div>
           <div class="nut-imp-etapa" id="impEtapa" role="status">Preparando a importação</div>
@@ -693,10 +693,26 @@ body.modal-open { overflow: hidden; }
     document.getElementById('btnGravarImport').disabled = false;
     document.getElementById('btnGravarImport').innerHTML = '<i class="fas fa-save"></i> Importar';
   }
+  function parseLinhaImport(line) {
+    try {
+      return JSON.parse(line);
+    } catch (err) {
+      throw new Error('Resposta inválida do servidor na importação.');
+    }
+  }
   async function lerEventosImport(r) {
     const ctype = (r.headers.get('content-type') || '').toLowerCase();
     if (!ctype.includes('ndjson') || !r.body || !r.body.getReader) {
-      return r.json();
+      const text = await r.text();
+      if (!text) {
+        return { ok: false, error: 'Resposta vazia do servidor (HTTP ' + r.status + ').' };
+      }
+      try {
+        return JSON.parse(text);
+      } catch (err) {
+        const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 280);
+        throw new Error(snippet || ('Falha HTTP ' + r.status + ' na importação.'));
+      }
     }
     const reader = r.body.getReader();
     const dec = new TextDecoder();
@@ -712,14 +728,14 @@ body.modal-open { overflow: hidden; }
         buf = buf.slice(nl + 1);
         nl = buf.indexOf('\n');
         if (!line) continue;
-        const ev = JSON.parse(line);
+        const ev = parseLinhaImport(line);
         aplicarEvento(ev);
         if (ev.etapa === 'concluido' || ev.etapa === 'erro' || ev.ok === false || ev.tabela_id) ultimo = ev;
       }
     }
     const resto = buf.trim();
     if (resto) {
-      const ev = JSON.parse(resto);
+      const ev = parseLinhaImport(resto);
       aplicarEvento(ev);
       ultimo = ev;
     }
@@ -758,8 +774,9 @@ body.modal-open { overflow: hidden; }
       pararRelogio();
       setTimeout(function () { location.href = '/nutricao/nutricional?tabela_id=' + j.tabela_id; }, 700);
     } catch (err) {
-      aplicarEvento({ etapa: 'erro', mensagem: 'Erro de rede na importação' });
-      showToast('Erro de rede na importação', 'error');
+      const msg = (err && err.message) ? err.message : 'Erro de rede na importação';
+      aplicarEvento({ etapa: 'erro', mensagem: msg });
+      showToast(msg, 'error');
       pararRelogio();
       btn.disabled = false;
       btn.innerHTML = '<i class="fas fa-save"></i> Importar';

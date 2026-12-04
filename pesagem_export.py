@@ -74,12 +74,15 @@ class _Pagina:
             '%.3f %.3f %.3f rg %.1f %.1f %.1f %.1f re f' % (r, g, b, x, y, w, h)
         )
 
-    def texto(self, x, y, tamanho, valor, align='L', largura=None):
+    def texto(self, x, y, tamanho, valor, align='L', largura=None, cor=(0, 0, 0)):
         bruto = _clip(valor, largura or 2000, tamanho)
         if align == 'R' and largura:
             x = x + largura - _text_width(bruto, tamanho) - 3
+        r, g, b = cor
+        # rg vale para o retângulo e para o texto. Sem esta cor, a linha
+        # herda o cinza claro do fundo e some na página.
         self.ops.append(
-            'BT /F1 %d Tf 1 0 0 1 %.1f %.1f Tm (' % (tamanho, x, y)
+            '%.3f %.3f %.3f rg BT /F1 %d Tf 1 0 0 1 %.1f %.1f Tm (' % (r, g, b, tamanho, x, y)
             + _pdf_text(bruto)
             + ') Tj ET'
         )
@@ -107,10 +110,14 @@ def gerar_pdf(titulo, metas, colunas, linhas, rodape='', paisagem=False):
 
     def cabecalho(pag, y):
         y_base = y - 11
-        pag.retangulo(margem, y - altura, util, altura, 0.91, 0.93, 0.96)
+        pag.retangulo(margem, y - altura, util, altura, 0.12, 0.18, 0.30)
         x = margem
         for col, larg in zip(colunas, larguras):
-            pag.texto(x + 3, y_base, tamanho, col[0], col[2] if len(col) > 2 else 'L', larg - 4)
+            pag.texto(
+                x + 3, y_base, tamanho, col[0],
+                col[2] if len(col) > 2 else 'L', larg - 4,
+                cor=(1, 1, 1),
+            )
             x += larg
         return y - altura
 

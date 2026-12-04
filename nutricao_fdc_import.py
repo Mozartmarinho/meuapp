@@ -57,8 +57,10 @@ FDC_NUTRIENT_LABELS = {
     1178: ('Vitamina B-12', 'µg'),
 }
 
-# Skip kJ energy when kcal is present (avoid duplicate "Energia")
-SKIP_NUTRIENT_IDS = {1062}
+# kJ (1062) is not listed on its own. The October/2026 Foundation JSON publishes
+# kcal as 1008 and, on most foods, only as Atwater 2048/2047.
+_ENERGY_KCAL_IDS = (1008, 2048, 2047)
+SKIP_NUTRIENT_IDS = {1062, 2048, 2047, 1008}
 
 
 def _norm_unit(unit: Optional[str]) -> str:
@@ -113,13 +115,21 @@ def _ref_consumo(food: dict) -> str:
     return label[:80] or '100 g'
 
 
+def _preferred_kcal(amounts: Dict[int, float]) -> Optional[float]:
+    """kcal from 1008, else Atwater specific (2048), else general (2047), else kJ."""
+    for nid in _ENERGY_KCAL_IDS:
+        if nid in amounts:
+            return float(amounts[nid])
+    if 1062 in amounts:
+        return float(amounts[1062]) / 4.184
+    return None
+
+
 def _macros_from_nutrients(amounts: Dict[int, float]) -> dict:
     protein = float(amounts.get(1003) or 0)
     fat = float(amounts.get(1004) or 0)
     carb = float(amounts.get(1005) or 0)
-    energy = amounts.get(1008)
-    if energy is None and 1062 in amounts:
-        energy = float(amounts[1062]) / 4.184
+    energy = _preferred_kcal(amounts)
     energy = float(energy or 0)
     cal_p = round(protein * 4, 2)
     cal_g = round(fat * 9, 2)
@@ -142,8 +152,6 @@ def _extract_nutrient_rows(food: dict) -> Tuple[List[dict], Dict[int, float]]:
     for item in food.get('foodNutrientes') or food.get('foodNutrients') or []:
         nut = item.get('nutrient') or {}
         nid = nut.get('id')
-        if nid in SKIP_NUTRIENT_IDS:
-            continue
         amount = item.get('amount')
         if amount is None:
             continue
@@ -153,6 +161,8 @@ def _extract_nutrient_rows(food: dict) -> Tuple[List[dict], Dict[int, float]]:
             continue
         if nid is not None:
             amounts[int(nid)] = qtd
+        if nid in SKIP_NUTRIENT_IDS:
+            continue
         nome, unidade = _nutrient_label(nut)
         # Prefer mapped Portuguese label; keep first occurrence of each name
         key = nome.lower()
@@ -165,7 +175,14 @@ def _extract_nutrient_rows(food: dict) -> Tuple[List[dict], Dict[int, float]]:
             'unidade': unidade,
             'fator': 1.0,
         })
-    # Prefer kcal Energy label even if kJ was skipped
+    kcal = _preferred_kcal(amounts)
+    if kcal is not None:
+        rows.insert(0, {
+            'nutriente': 'Energia',
+            'quantidade': kcal,
+            'unidade': 'kcal',
+            'fator': 1.0,
+        })
     return rows, amounts
 
 
@@ -269,17 +286,19 @@ def _foods_from_csv_zip(zf: zipfile.ZipFile, csvs: Dict[str, str]) -> List[dict]
             units[uid] = {'id': int(uid) if uid.isdigit() else uid, 'name': (row.get('name') or '').strip()}
 
     foods: Dict[int, dict] = {}
+    only_foundation = bool(foundation_ids)
     for row in _csv_rows(zf, csvs['food.csv']):
         raw_id = (row.get('fdc_id') or '').strip()
         if not raw_id.isdigit():
             continue
         fdc_id = int(raw_id)
-        dtype = (row.get('data_type') or '').strip().lower()
-        if foundation_ids:
+        if only_foundation:
             if fdc_id not in foundation_ids:
                 continue
-        elif dtype and dtype != 'foundation_food':
-            continue
+        else:
+            dtype = (row.get('data_type') or '').strip().lower()
+            if dtype and dtype != 'foundation_food':
+                continue
         foods[fdc_id] = {
             'fdcId': fdc_id,
             'description': (row.get('description') or '').strip() or f'FDC {fdc_id}',
@@ -294,9 +313,10 @@ def _foods_from_csv_zip(zf: zipfile.ZipFile, csvs: Dict[str, str]) -> List[dict]
         raw_fdc = (row.get('fdc_id') or '').strip()
         if not raw_fdc.isdigit():
             continue
-        food = foods.get(int(raw_fdc))
-        if food is None:
+        fdc_id = int(raw_fdc)
+        if fdc_id not in foods:
             continue
+        food = foods[fdc_id]
         amount = row.get('amount')
         if amount in (None, ''):
             continue
@@ -312,9 +332,10 @@ def _foods_from_csv_zip(zf: zipfile.ZipFile, csvs: Dict[str, str]) -> List[dict]
             raw_fdc = (row.get('fdc_id') or '').strip()
             if not raw_fdc.isdigit():
                 continue
-            food = foods.get(int(raw_fdc))
-            if food is None:
+            fdc_id = int(raw_fdc)
+            if fdc_id not in foods:
                 continue
+            food = foods[fdc_id]
             uid = (row.get('measure_unit_id') or '').strip()
             food['foodPortions'].append({
                 'id': row.get('id'),

@@ -22,6 +22,9 @@ def create_app():
     app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'saogeraldo2025')
     app.config['SQLALCHEMY_DATABASE_URI'] = SQLALCHEMY_DATABASE_URI
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+    app.config['MAX_CONTENT_LENGTH'] = int(
+        os.environ.get('MAX_CONTENT_LENGTH', 64 * 1024 * 1024)
+    )
     # Dual HTTP/HTTPS: cookies must work on both (do not force Secure-only).
     app.config['SESSION_COOKIE_SECURE'] = False
     app.config['REMEMBER_COOKIE_SECURE'] = False

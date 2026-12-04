@@ -3113,7 +3113,6 @@ def api_import_fdc_tabela():
     import io
     from nutricao_fdc_import import DEFAULT_TABELA_NOME
 
-    seed_nutricao()
     tabela_nome = (request.form.get('tabela_nome') or request.args.get('tabela_nome') or '').strip()
     set_official = str(request.form.get('set_official', request.args.get('set_official', '1'))).lower() not in (
         '0', 'false', 'no', 'off'
@@ -3125,16 +3124,8 @@ def api_import_fdc_tabela():
         'set_official': set_official,
         'cliente_id': write_cliente_id(),
     }
-    if upload and upload.filename:
-        raw = upload.read()
-        if not raw:
-            return jsonify({'ok': False, 'error': 'Arquivo vazio'}), 400
-        buf = io.BytesIO(raw)
-        buf.name = upload.filename
-        source = buf
-    elif path:
-        source = path
-    else:
+    has_upload = bool(upload and upload.filename)
+    if not has_upload and not path:
         return jsonify({
             'ok': False,
             'error': 'Envie um arquivo ZIP/JSON (campo file) ou informe path no servidor',
@@ -3147,6 +3138,18 @@ def api_import_fdc_tabela():
         # Empurra o primeiro bloco para o navegador não ficar sem a etapa inicial.
         yield ' ' * 2048 + '\n'
         try:
+            if has_upload:
+                raw = upload.read()
+                if not raw:
+                    yield json.dumps({
+                        'ok': False, 'etapa': 'erro', 'error': 'Arquivo vazio', 'mensagem': 'Arquivo vazio',
+                    }, ensure_ascii=False) + '\n'
+                    return
+                buf = io.BytesIO(raw)
+                buf.name = upload.filename
+                source = buf
+            else:
+                source = path
             for ev in iter_import_fdc_foundation_foods(source, **kwargs):
                 if ev.get('_final'):
                     ev = {k: v for k, v in ev.items() if k != '_final'}
