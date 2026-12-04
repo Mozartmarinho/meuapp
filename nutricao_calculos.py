@@ -6,42 +6,13 @@ ficam em PARAMETROS_PADRAO e podem ser trocados pela configuração do cliente.
 """
 import copy
 import math
+from decimal import ROUND_HALF_UP, Decimal
 
 TRACO = '—'
 
-PARAMETROS_PADRAO = {
-    'imc': {
-        # OMS, adulto.
-        'adulto_baixo_peso': 18.5,
-        'adulto_sobrepeso': 25.0,
-        'adulto_obesidade': 30.0,
-        # Idoso (Lipschitz): abaixo de 22 baixo peso, acima de 27 excesso.
-        'idade_idoso': 60,
-        'idoso_baixo_peso': 22.0,
-        'idoso_excesso': 27.0,
-    },
-    'peso_teorico_imc': 22.0,
-    # % de perda acima do limite no período (meses) gera alerta.
-    'perda_peso': [
-        {'meses': 1, 'limite_pct': 5.0},
-        {'meses': 3, 'limite_pct': 7.5},
-        {'meses': 6, 'limite_pct': 10.0},
-        {'meses': 12, 'limite_pct': 20.0},
-    ],
-    'fator_termico': {
-        'por_grau': 0.13,          # 0,10 ou 0,13 por grau acima da base
-        'temperatura_base': 37.0,
-    },
-    # CMB = braço (cm) − fator × tríceps (mm). π/10 é o valor que o sistema já usava.
-    'cmb_fator': 0.31416,
-    'panturrilha_min_cm': 31.0,
-    'abdomen': {
-        'M': {'aumentado': 94.0, 'alto': 102.0},
-        'F': {'aumentado': 80.0, 'alto': 88.0},
-    },
-    'kcal_por_g': {'hc': 4.0, 'ptn': 4.0, 'lip': 9.0},
-    'proteina_g_kg': {'min': 0.8, 'max': 2.0},
-}
+from nutricao_config import (  # noqa: E402  (reexportados para quem já importava daqui)
+    DURNIN_WOMERSLEY, FAIXAS_PLAUSIVEIS, GEB_FORMULAS, PARAMETROS_PADRAO, PROTEINA_POR_CONDICAO,
+)
 
 
 # ----------------------------------------------------------------- utilidades
@@ -66,8 +37,11 @@ def num(valor):
 
 
 def arred(valor, casas=1):
+    """Arredonda meio para cima (1567,5 → 1568), como na calculadora."""
     v = num(valor)
-    return None if v is None else round(v, casas)
+    if v is None:
+        return None
+    return float(Decimal(repr(v)).quantize(Decimal(1).scaleb(-casas), rounding=ROUND_HALF_UP))
 
 
 def fmt(valor, casas=1, sufixo=''):
@@ -95,6 +69,10 @@ def _mesclar(base, extra):
                 base[chave] = valor
         elif isinstance(base[chave], dict):
             continue
+        elif isinstance(base[chave], str):
+            texto = str(valor or '').strip().lower()
+            if chave == 'geb_formula' and texto in GEB_FORMULAS:
+                base[chave] = texto
         else:
             v = num(valor)
             if v is not None and v >= 0:
@@ -149,7 +127,7 @@ def classificar_imc(valor_imc, idade=None, cfg=None):
         if v < c['idoso_baixo_peso']:
             return {'faixa': 'baixo_peso', 'texto': 'Baixo peso (idoso)', 'nivel': 'alerta'}
         if v > c['idoso_excesso']:
-            return {'faixa': 'excesso', 'texto': 'Excesso de peso (idoso)', 'nivel': 'alerta'}
+            return {'faixa': 'sobrepeso', 'texto': 'Sobrepeso (idoso)', 'nivel': 'atencao'}
         return {'faixa': 'eutrofia', 'texto': 'Eutrofia (idoso)', 'nivel': 'ok'}
     if v < c['adulto_baixo_peso']:
         return {'faixa': 'baixo_peso', 'texto': 'Baixo peso', 'nivel': 'alerta'}
@@ -178,7 +156,7 @@ def perda_peso_pct(peso_habitual, peso_atual):
 
 
 def alerta_perda_peso(perda_pct, periodo_meses, cfg=None):
-    """Compara a perda com o limite da menor janela que cobre o período informado."""
+    """Perda ≥ limite da menor janela que cobre o período é clinicamente significativa."""
     cfg = cfg or PARAMETROS_PADRAO
     perda = num(perda_pct)
     if perda is None or perda <= 0:
@@ -188,11 +166,11 @@ def alerta_perda_peso(perda_pct, periodo_meses, cfg=None):
         return _alerta('info', 'Informe em quantos meses houve a perda para comparar com os limites.')
     faixas = cfg['perda_peso']
     faixa = next((f for f in faixas if meses <= f['meses']), faixas[-1])
-    if perda > faixa['limite_pct']:
+    if round(perda, 1) >= faixa['limite_pct']:
         return _alerta(
             'alerta',
-            f"Perda de {fmt(perda)}% em {fmt(meses, 0)} mês(es): acima de "
-            f"{fmt(faixa['limite_pct'])}% em {fmt(faixa['meses'], 0)} mês(es), perda grave.",
+            f"Perda de {fmt(perda)}% em {fmt(meses, 0)} mês(es): clinicamente significativa "
+            f"(≥ {fmt(faixa['limite_pct'])}% em {fmt(faixa['meses'], 0)} mês(es)).",
         )
     return None
 
@@ -219,6 +197,22 @@ def geb_harris_benedict(peso_kg, estatura_cm, idade, sexo):
     return 655.0955 + (9.5634 * peso) + (1.8496 * altura) - (4.6756 * anos)
 
 
+def geb_mifflin(peso_kg, estatura_cm, idade, sexo):
+    """Mifflin-St Jeor: 10 × peso + 6,25 × estatura − 5 × idade + 5 (homem) ou − 161 (mulher)."""
+    peso, altura, anos = _positivo(peso_kg), _positivo(estatura_cm), num(idade)
+    sexo = (sexo or '').strip().upper()[:1]
+    if peso is None or altura is None or anos is None or sexo not in ('M', 'F'):
+        return None
+    base = 10.0 * peso + 6.25 * altura - 5.0 * anos
+    return base + 5.0 if sexo == 'M' else base - 161.0
+
+
+def geb(peso_kg, estatura_cm, idade, sexo, formula='mifflin'):
+    if formula == 'harris-benedict':
+        return geb_harris_benedict(peso_kg, estatura_cm, idade, sexo)
+    return geb_mifflin(peso_kg, estatura_cm, idade, sexo)
+
+
 def get_total(geb, fator_atividade=1.0, fator_injuria=1.0, fator_term=1.0):
     """GET = GEB × fator atividade × fator injúria × fator térmico."""
     base = num(geb)
@@ -238,12 +232,30 @@ def get_por_kg(get_kcal, peso_kg):
     return total / peso
 
 
-def cmb(braco_cm, triceps_mm, fator=0.31416):
+def cmb(braco_cm, triceps_mm, fator=0.314):
     """CMB (cm) = circunferência do braço (cm) − fator × prega tricipital (mm)."""
     braco, triceps = num(braco_cm), num(triceps_mm)
     if braco is None or triceps is None:
         return None
     return braco - fator * triceps
+
+
+def gordura_durnin_womersley(biceps, triceps, subescapular, suprailiaca, sexo, idade):
+    """% gordura por Durnin & Womersley (densidade) e Siri (4,95 ÷ D − 4,5) × 100.
+
+    Precisa das 4 pregas (mm), do sexo (M/F) e da idade (a partir de 17 anos).
+    """
+    pregas = [_positivo(p) for p in (biceps, triceps, subescapular, suprailiaca)]
+    sexo = (sexo or '').strip().upper()[:1]
+    anos = num(idade)
+    if any(p is None for p in pregas) or sexo not in DURNIN_WOMERSLEY or anos is None:
+        return None
+    faixas = DURNIN_WOMERSLEY[sexo]
+    if anos < faixas[0][0]:
+        return None
+    _min, c, m = [f for f in faixas if anos >= f[0]][-1]
+    densidade = c - m * math.log10(sum(pregas))
+    return (4.95 / densidade - 4.5) * 100.0
 
 
 def alerta_panturrilha(panturrilha_cm, cfg=None):
@@ -353,69 +365,285 @@ def marcado(valor):
 
 # --------------------------------------------------------------- tudo junto
 
+# Campos que o usuário pode sobrescrever. Enquanto estiverem em `manuais`, o
+# valor digitado vale e o automático só aparece como sugestão para restaurar.
+CAMPOS_EDITAVEIS = ('peso_calculado', 'fator_atividade', 'fator_injuria', 'fator_termico', 'ptn_g_kg')
+CAMPOS_RESULTADO = (
+    'imc', 'peso_teorico', 'peso_calculado', 'perda_peso', 'fator_termico', 'fator_atividade',
+    'fator_injuria', 'geb', 'get', 'get_kg', 'ptn_g_kg', 'ptn_g_dia', 'gordura', 'cmb',
+    'macro_vet', 'macro_hc', 'macro_lip', 'macro_ptn', 'adequacao_vet', 'adequacao_ptn',
+)
+
+
+def _campo(valor=None, regra='', avisos=None, origem='auto', auto=None):
+    return {
+        'valor': valor,
+        'auto': valor if auto is None and origem == 'auto' else auto,
+        'origem': origem,
+        'regra': regra,
+        'avisos': list(avisos or []),
+    }
+
+
+def validar_entrada(nome, valor):
+    """(número ou None, mensagem ou None). Vazio não é erro; ≤ 0 ou implausível é."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None, None
+    v = num(valor)
+    minimo, maximo, unidade = FAIXAS_PLAUSIVEIS[nome]
+    if v is None:
+        return None, 'Valor inválido.'
+    if nome != 'idade' and v <= 0:
+        return None, 'Informe um valor maior que zero.'
+    if v < minimo or v > maximo:
+        return None, f'Fora da faixa plausível ({fmt(minimo, 0)} a {fmt(maximo, 0)} {unidade}).'
+    return v, None
+
+
+def _manuais(entrada):
+    """Campos editados à mão. Sem a lista (chamada antiga), vale o que veio preenchido."""
+    if 'manuais' not in entrada:
+        return {c for c in CAMPOS_EDITAVEIS if num(entrada.get(c)) is not None}
+    bruto = entrada.get('manuais') or ()
+    if isinstance(bruto, str):
+        bruto = [p for p in bruto.split(',') if p]
+    return {str(p).strip() for p in bruto if str(p).strip() in CAMPOS_EDITAVEIS}
+
+
+def _editavel(campos, nome, entrada, manuais, auto, regra, avisos=None, casas=2):
+    """Aplica a regra de "editado manualmente": o digitado vale até restaurar."""
+    auto = arred(auto, casas)
+    digitado = num(entrada.get(nome))
+    if nome in manuais and digitado is not None:
+        campos[nome] = _campo(digitado, 'Editado manualmente. Automático: '
+                              + (fmt(auto, casas) if auto is not None else TRACO) + f' ({regra})',
+                              avisos, origem='manual', auto=auto)
+    else:
+        campos[nome] = _campo(auto, regra, avisos)
+    return campos[nome]['valor']
+
+
+def proteina_sugerida(idade, condicoes=None, cfg=None):
+    cfg = cfg or PARAMETROS_PADRAO
+    anos = num(idade)
+    idoso = anos is not None and anos >= cfg['imc']['idade_idoso']
+    sugestao = cfg['proteina_sugerida']['idoso' if idoso else 'adulto']
+    for cond in condicoes or ():
+        extra = num(PROTEINA_POR_CONDICAO.get(cond))
+        if extra is not None and extra > sugestao:
+            sugestao = extra
+    return sugestao
+
+
+def adequacao(valor, alvo, cfg=None):
+    """% de adequação (valor ÷ alvo × 100) e nível: ok dentro da faixa, atenção fora."""
+    cfg = cfg or PARAMETROS_PADRAO
+    v, a = num(valor), _positivo(alvo)
+    if v is None or a is None:
+        return None
+    pct = round(v / a * 100.0, 1)
+    faixa = cfg['adequacao']
+    return {'pct': pct, 'nivel': 'ok' if faixa['min'] <= pct <= faixa['max'] else 'atencao'}
+
+
+def calcular_necessidades(entrada, cfg=None):
+    """Função pura: entradas da tela → todos os campos calculados.
+
+    `entrada` usa os nomes dos campos da tela (peso_atual, estatura_cm, idade,
+    sexo, peso_habitual, periodo_perda_meses, temperatura, edema, ascite,
+    acamado, fator_*, peso_calculado, ptn_g_kg, pregas, circ_braco, condicoes,
+    manuais) e `macros` ({vet, hc, lip, ptn} já multiplicados pelo volume).
+
+    Devolve {'campos': {nome: {valor, auto, origem, regra, avisos}},
+    'validacao': {campo: mensagem}, 'imc_classificacao', 'peso_regra'}.
+    Nenhum valor é NaN: o que falta vira None.
+    """
+    cfg = normalizar_parametros(cfg)
+    e = entrada or {}
+    manuais = _manuais(e)
+    campos = {}
+    validacao = {}
+
+    peso, msg = validar_entrada('peso_atual', e.get('peso_atual'))
+    if msg:
+        validacao['peso_atual'] = msg
+    estatura, msg = validar_entrada('estatura_cm', e.get('estatura_cm'))
+    if msg:
+        validacao['estatura_cm'] = msg
+    idade, msg = validar_entrada('idade', e.get('idade'))
+    if msg:
+        validacao['idade'] = msg
+    sexo = (e.get('sexo') or '').strip().upper()[:1]
+    if sexo not in ('M', 'F'):
+        sexo = ''
+    idoso = idade is not None and idade >= cfg['imc']['idade_idoso']
+    habitual = _positivo(e.get('peso_habitual'))
+    edema, ascite, acamado = (marcado(e.get(k)) for k in ('edema', 'ascite', 'acamado'))
+
+    # 1. IMC
+    valor_imc = arred(imc(peso, estatura), 2)
+    campos['imc'] = _campo(valor_imc, 'peso atual ÷ estatura² (m)')
+    class_imc = classificar_imc(valor_imc, idade, cfg)
+
+    # 2. Peso teórico
+    alvo = cfg['peso_teorico_imc_idoso'] if idoso else cfg['peso_teorico_imc']
+    teorico = arred(peso_teorico(estatura, alvo), 1)
+    campos['peso_teorico'] = _campo(teorico, f'IMC-alvo {fmt(alvo)} × estatura² (m)'
+                                    + (' (idoso)' if idoso else ''))
+
+    # 3. Peso calculado (o peso das fórmulas)
+    avisos_peso = []
+    ajuste = cfg['peso_ajustado']
+    if edema or ascite:
+        avisos_peso.append('Peso pode não ser confiável')
+        if habitual is not None:
+            auto_peso, regra_peso = habitual, ('Edema/ascite: peso habitual')
+        else:
+            auto_peso, regra_peso = teorico, ('Edema/ascite: peso teórico (sem peso habitual)')
+    elif valor_imc is not None and valor_imc >= ajuste['imc_minimo'] and teorico is not None:
+        auto_peso = teorico + ajuste['fator'] * (peso - teorico)
+        regra_peso = (f"IMC ≥ {fmt(ajuste['imc_minimo'], 0)}: peso ajustado = teórico + "
+                      f"{fmt(ajuste['fator'], 2)} × (atual − teórico)")
+    else:
+        auto_peso, regra_peso = peso, 'Peso atual'
+    peso_calc = _editavel(campos, 'peso_calculado', e, manuais, auto_peso, regra_peso, avisos_peso, casas=1)
+    peso_calc = _positivo(peso_calc)
+
+    # 4. % perda de peso
+    perda = arred(perda_peso_pct(habitual, peso), 1)
+    avisos_perda = []
+    alerta_perda = alerta_perda_peso(perda, e.get('periodo_perda_meses'), cfg) if perda is not None else None
+    if alerta_perda and alerta_perda['nivel'] == 'alerta':
+        avisos_perda.append('Clinicamente significativa')
+    campos['perda_peso'] = _campo(perda, '(habitual − atual) ÷ habitual × 100', avisos_perda)
+
+    # 5-7. Fatores
+    ft = cfg['fator_termico']
+    termico_auto = fator_termico(e.get('temperatura'), cfg)
+    regra_ft = (f"1 + {fmt(ft['por_grau'], 2)} × (temperatura − {fmt(ft['temperatura_base'], 0)})"
+                if termico_auto not in (None, 1.0) else 'Sem febre: 1')
+    f_term = _editavel(campos, 'fator_termico', e, manuais,
+                       termico_auto if termico_auto is not None else 1.0, regra_ft)
+    fa = cfg['fator_atividade']
+    avisos_fa = []
+    if acamado:
+        regra_fa = f"Acamado: {fmt(fa['acamado'], 1)}"
+        if 'fator_atividade' in manuais and num(e.get('fator_atividade')) not in (None, fa['acamado']):
+            avisos_fa.append(f"Paciente acamado: sugerido {fmt(fa['acamado'], 1)}")
+    else:
+        regra_fa = f"Padrão {fmt(fa['padrao'], 1)}"
+    f_ativ = _editavel(campos, 'fator_atividade', e, manuais,
+                       fa['acamado'] if acamado else fa['padrao'], regra_fa, avisos_fa)
+    f_inj = _editavel(campos, 'fator_injuria', e, manuais, cfg['fator_injuria_padrao'], 'Padrão, sem cálculo')
+
+    # 8. GEB
+    formula = cfg['geb_formula']
+    nome_formula = 'Harris-Benedict' if formula == 'harris-benedict' else 'Mifflin-St Jeor'
+    avisos_geb = []
+    if not sexo:
+        avisos_geb.append('Informe o sexo para calcular o GEB')
+    if idade is None:
+        avisos_geb.append('Informe a idade para calcular o GEB')
+    valor_geb = arred(geb(peso_calc, estatura, idade, sexo, formula), 0)
+    valor_geb = int(valor_geb) if valor_geb is not None else None
+    campos['geb'] = _campo(valor_geb, f'{nome_formula} com o peso calculado', avisos_geb)
+
+    # 9-10. GET e GET/kg
+    total = get_total(valor_geb, f_ativ if f_ativ is not None else fa['padrao'],
+                      f_inj if f_inj is not None else 1.0, f_term if f_term is not None else 1.0)
+    valor_get = int(round(total)) if total is not None else None
+    campos['get'] = _campo(valor_get, 'GEB × atividade × injúria × térmico')
+    campos['get_kg'] = _campo(arred(get_por_kg(total, peso_calc), 1), 'GET ÷ peso calculado')
+
+    # 11. Proteína
+    ptn_kg = _editavel(campos, 'ptn_g_kg', e, manuais,
+                       proteina_sugerida(idade, e.get('condicoes'), cfg),
+                       'Sugestão da configuração (' + ('idoso' if idoso else 'adulto') + ')')
+    alerta_ptn = alerta_proteina(ptn_kg, cfg)
+    if alerta_ptn:
+        campos['ptn_g_kg']['avisos'].append(alerta_ptn['texto'])
+    ptn_dia = arred(proteina_dia(ptn_kg, peso_calc), 1)
+    campos['ptn_g_dia'] = _campo(ptn_dia, 'g/kg × peso calculado')
+
+    # 12. Composição corporal
+    avisos_gord = []
+    pregas = [e.get(k) for k in ('prega_biceps', 'prega_triceps', 'prega_subescapular', 'prega_suprailiaca')]
+    if all(_positivo(p) is not None for p in pregas):
+        if not sexo or idade is None:
+            avisos_gord.append('Informe sexo e idade para calcular o % de gordura')
+        elif idade < DURNIN_WOMERSLEY['M'][0][0]:
+            avisos_gord.append('Durnin & Womersley vale a partir de 17 anos')
+    campos['gordura'] = _campo(arred(gordura_durnin_womersley(*pregas, sexo, idade), 1),
+                               'Durnin & Womersley (soma das 4 pregas) e Siri', avisos_gord)
+    campos['cmb'] = _campo(arred(cmb(e.get('circ_braco'), e.get('prega_triceps'), cfg['cmb_fator']), 1),
+                           f"braço (cm) − {fmt(cfg['cmb_fator'], 3)} × tríceps (mm)")
+
+    # 13. Dieta do mapa
+    macros = e.get('macros') or {}
+    for chave in ('vet', 'hc', 'lip', 'ptn'):
+        campos['macro_' + chave] = _campo(arred(macros.get(chave), 1), 'Cadastro × volume ÷ 100')
+    adeq_vet = adequacao(campos['macro_vet']['valor'], valor_get, cfg)
+    adeq_ptn = adequacao(campos['macro_ptn']['valor'], ptn_dia, cfg)
+    campos['adequacao_vet'] = _campo(adeq_vet['pct'] if adeq_vet else None, 'VET ÷ GET × 100')
+    campos['adequacao_vet']['nivel'] = adeq_vet['nivel'] if adeq_vet else None
+    campos['adequacao_ptn'] = _campo(adeq_ptn['pct'] if adeq_ptn else None, 'Ptn da dieta ÷ proteína/dia × 100')
+    campos['adequacao_ptn']['nivel'] = adeq_ptn['nivel'] if adeq_ptn else None
+
+    return {
+        'campos': campos,
+        'validacao': validacao,
+        'imc_classificacao': class_imc,
+        'alerta_perda': alerta_perda,
+        'geb_formula': formula,
+        'manuais': sorted(manuais),
+    }
+
+
 def avaliar(dados, cfg=None, macros=None):
     """Indicadores, classificações e alertas da tela, a partir dos campos digitados.
 
     `macros` é o resultado da tabela nutricional da dieta ({vet, hc, lip, ptn}) ou None.
+    Os números vêm de calcular_necessidades; aqui entram alertas e classificações.
     """
     cfg = normalizar_parametros(cfg)
-    d = dados or {}
-    peso = num(d.get('peso_atual'))
-    estatura = num(d.get('estatura_cm'))
-    sexo = (d.get('sexo') or '').strip().upper()[:1]
-    idade = num(d.get('idade'))
-
-    valor_imc = imc(peso, estatura)
-    perda = perda_peso_pct(d.get('peso_habitual'), peso)
-    ft_sugerido = fator_termico(d.get('temperatura'), cfg)
-    ft = num(d.get('fator_termico'))
-    if ft is None:
-        ft = ft_sugerido if ft_sugerido is not None else 1.0
-    geb = geb_harris_benedict(peso, estatura, idade, sexo)
-    total = get_total(
-        geb,
-        num(d.get('fator_atividade')) or 1.2,
-        num(d.get('fator_injuria')) or 1.0,
-        ft,
-    )
-    ptn_g_kg = num(d.get('ptn_g_kg'))
+    d = dict(dados or {})
     macros = macros or {}
+    d['macros'] = macros
+    r = calcular_necessidades(d, cfg)
+    v = {nome: c['valor'] for nome, c in r['campos'].items()}
+    sexo = (d.get('sexo') or '').strip().upper()[:1]
+    peso_calc = v['peso_calculado']
     vet = num(macros.get('vet'))
     dist = distribuicao_macros(macros.get('hc'), macros.get('ptn'), macros.get('lip'), vet, cfg) if macros else None
 
     alertas = []
     for alerta in (
         alerta_confiabilidade_peso(marcado(d.get('edema')), marcado(d.get('ascite')), marcado(d.get('acamado'))),
-        alerta_perda_peso(perda, d.get('periodo_perda_meses'), cfg),
+        r['alerta_perda'],
         alerta_panturrilha(d.get('circ_panturrilha'), cfg),
-        alerta_proteina(ptn_g_kg, cfg),
+        alerta_proteina(v['ptn_g_kg'], cfg),
     ):
         if alerta:
             alertas.append(alerta)
-    class_imc = classificar_imc(valor_imc, idade, cfg)
+    class_imc = r['imc_classificacao']
     if class_imc and class_imc['nivel'] != 'ok':
-        alertas.append(_alerta(class_imc['nivel'], f"IMC {fmt(valor_imc)}: {class_imc['texto'].lower()}."))
+        alertas.append(_alerta(class_imc['nivel'], f"IMC {fmt(v['imc'])}: {class_imc['texto'].lower()}."))
     abdomen = classificar_abdomen(d.get('circ_abdomen'), sexo, cfg)
     if abdomen and abdomen['nivel'] != 'ok':
         alertas.append(_alerta(abdomen['nivel'], 'Abdômen: ' + abdomen['texto'].lower() + '.'))
-    vet_get = diferenca_vet_get(vet, total)
+    ptn_dieta = num(macros.get('ptn'))
 
-    return {
-        'imc': valor_imc,
+    return dict(v, **{
         'imc_classificacao': class_imc,
-        'peso_teorico': peso_teorico(estatura, cfg['peso_teorico_imc']),
-        'perda_peso': perda,
-        'fator_termico_sugerido': ft_sugerido,
-        'fator_termico_usado': ft,
-        'geb': geb,
-        'get': total,
-        'get_kg': get_por_kg(total, peso),
-        'cmb': cmb(d.get('circ_braco'), d.get('prega_triceps'), cfg['cmb_fator']),
+        'fator_termico_sugerido': r['campos']['fator_termico']['auto'],
+        'fator_termico_usado': v['fator_termico'],
         'abdomen_classificacao': abdomen,
-        'ptn_g_kg': ptn_g_kg,
-        'ptn_g_dia': proteina_dia(ptn_g_kg, peso),
-        'ptn_dieta_g_kg': (num(macros.get('ptn')) / peso) if num(macros.get('ptn')) is not None and peso else None,
+        'ptn_dieta_g_kg': (ptn_dieta / peso_calc) if ptn_dieta is not None and peso_calc else None,
         'macros': dist,
-        'vet_get': vet_get,
+        'vet_get': diferenca_vet_get(vet, v['get']),
         'alertas': alertas,
-    }
+        'campos': r['campos'],
+        'validacao': r['validacao'],
+        'geb_formula': r['geb_formula'],
+        'manuais': r['manuais'],
+    })

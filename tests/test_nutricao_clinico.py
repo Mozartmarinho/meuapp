@@ -44,7 +44,7 @@ class NutricaoClinicoTest(unittest.TestCase):
         db.session.query(NutTotalizacaoDireta).delete()
         db.session.commit()
 
-    def test_calculos_harris_benedict(self):
+    def test_calculos_mifflin_por_padrao(self):
         calc = calcular_avaliacao({
             'peso_atual': 70,
             'estatura_cm': 170,
@@ -64,11 +64,15 @@ class NutricaoClinicoTest(unittest.TestCase):
         self.assertEqual(calc['imc_nrs']['nivel'], 'ausente')
         self.assertEqual(calc['peso_teorico'], 63.6)
         self.assertEqual(calc['perda_peso'], 12.5)
-        self.assertEqual(calc['geb'], 1609.4)
-        self.assertEqual(calc['get'], 1931.3)
-        self.assertEqual(calc['get_kg'], 27.6)
-        self.assertEqual(calc['gordura'], 13.7)
+        self.assertEqual(calc['geb'], 1568)
+        self.assertEqual(calc['get'], 1882)
+        self.assertEqual(calc['get_kg'], 26.9)
+        self.assertEqual(calc['gordura'], 25.1)
         self.assertEqual(calc['cmb'], 26.2)
+        self.assertEqual(calc['campos']['geb']['origem'], 'auto')
+        hb = calcular_avaliacao({'peso_atual': 70, 'estatura_cm': 170, 'sexo': 'M', 'idade': 40},
+                                None, {'geb_formula': 'harris-benedict'})
+        self.assertEqual(hb['geb'], 1609)
 
     def test_classificacao_imc_nrs_2002(self):
         self.assertIsNone(classificar_imc_nrs(None))
@@ -77,6 +81,9 @@ class NutricaoClinicoTest(unittest.TestCase):
         self.assertEqual(classificar_imc_nrs(18.5)['nivel'], 'moderado')
         self.assertEqual(classificar_imc_nrs(20.4)['pontos'], 2)
         self.assertEqual(classificar_imc_nrs(20.5)['triagem_inicial'], 'nao')
+        self.assertIn('triagem positiva', classificar_imc_nrs(20.4)['texto'])
+        self.assertIn('Perda de peso calculada: 9,1%', classificar_imc_nrs(22, 9.1)['texto'])
+        self.assertNotIn('Perda', classificar_imc_nrs(22, -2)['texto'])
         calc = calcular_avaliacao({'peso_atual': 50, 'estatura_cm': 170})
         self.assertEqual(calc['imc_nrs']['nivel'], 'grave')
 
@@ -115,7 +122,10 @@ class NutricaoClinicoTest(unittest.TestCase):
         self.assertEqual(dados['ptn_g_kg'], 1.2)
         self.assertTrue(dados['edema'])
         self.assertFalse(dados['ascite'])
-        self.assertEqual(dados['calculo']['ptn_g_dia'], 72.0)
+        # Edema sem peso habitual: peso teórico (22 × 1,6² = 56,3) × 1,2 g/kg digitado.
+        self.assertEqual(dados['calculo']['peso_calculado'], 56.3)
+        self.assertEqual(dados['calculo']['ptn_g_dia'], 67.6)
+        self.assertIn('ptn_g_kg', dados['manuais'])
         self.assertTrue(any('edema' in a['texto'] for a in dados['calculo']['alertas']))
 
     def test_fator_termico_digitado_continua_valendo(self):
@@ -125,6 +135,47 @@ class NutricaoClinicoTest(unittest.TestCase):
         self.assertEqual(sem_temp['get'], com_temp_e_fator['get'])
         so_temp = calcular_avaliacao(dict(base, fator_termico='', temperatura=38))
         self.assertEqual(so_temp['fator_termico_usado'], 1.13)
+
+    def test_nrs_manuais_e_sexo_gravados(self):
+        from nutricao_clinico import avaliacao_dict
+        pac = NutPaciente(nome='Eva', ativo=True)
+        db.session.add(pac)
+        db.session.commit()
+        ctx = {'paciente_id': pac.id, 'mapa_id': None, 'dieta': '', 'sexo': '', 'idade': None}
+        row = salvar_avaliacao({
+            'peso_atual': 60, 'estatura_cm': 164, 'sexo': 'F', 'idade': '89', 'nrs': '4',
+            'fator_termico': '1,1', 'temperatura': 39, 'manuais': ['fator_termico'],
+        }, date.today(), ctx)
+        db.session.refresh(pac)
+        self.assertEqual(pac.sexo, 'F')
+        dados = avaliacao_dict(row, dict(ctx, sexo='F'))
+        self.assertEqual(dados['nrs'], 4)
+        self.assertEqual(dados['calculo']['nrs']['nivel'], 'alerta')
+        self.assertEqual(dados['idade'], 89)
+        self.assertEqual(dados['manuais'], ['fator_termico'])
+        self.assertEqual(dados['calculo']['fator_termico'], 1.1)
+        self.assertEqual(dados['calculo']['campos']['fator_termico']['origem'], 'manual')
+
+    def test_salvar_com_sexo_escolhido_na_tela_ja_calcula_geb(self):
+        pac = NutPaciente(nome='Gil', ativo=True)
+        db.session.add(pac)
+        db.session.flush()
+        linha = NutMapaRefeicao(data_refeicao=date.today(), paciente_id=pac.id, nome='Gil',
+                                leito='05', clinica='CTI', dieta='X', ativo=True)
+        db.session.add(linha)
+        db.session.commit()
+        r = self.app.test_client().post('/nutricao/api/analise-nutricional', json={
+            'mapa_id': linha.id, 'data': date.today().isoformat(), 'sexo': 'M', 'idade': '50',
+            'peso_atual': '100', 'estatura_cm': '170', 'manuais': [],
+        })
+        calc = r.get_json()['avaliacao']['calculo']
+        self.assertEqual(calc['geb'], 1545)
+        self.assertEqual(calc['get'], 1854)
+        pagina = self.app.test_client().get(f'/nutricao/analise-nutricional?data={date.today().isoformat()}&mapa_id={linha.id}')
+        html = pagina.get_data(as_text=True)
+        self.assertNotIn('id="asg"', html)
+        self.assertIn('id="nrs"', html)
+        self.assertEqual(html.count('class="clin-recolher"'), 2)
 
     def test_parametros_do_cliente(self):
         from nutricao_clinico import parametros_analise, salvar_parametros_analise
@@ -161,7 +212,8 @@ class NutricaoClinicoTest(unittest.TestCase):
                 data_ref=date.today(), parametros=parametros_analise(), laboratorio=LABORATORIO,
             )
             self.assertIn('Caio', html)
-            self.assertIn('24,2 kg/m²', html)
+            self.assertIn('24,22 kg/m²', html)
+            self.assertIn('NRS 2002', html)
             self.assertIn('Eutrofia (idoso)', html)
             self.assertIn('Nutricionista responsável', html)
             cozinha = render_template('nutricao_mapa_cozinha_print.html', grupos=grupos, data_ref=date.today(), clinica='')

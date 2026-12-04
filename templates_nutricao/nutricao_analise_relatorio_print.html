@@ -29,6 +29,7 @@
 {%- if v is none or v == '' -%}—{%- else -%}{{ ('%.' ~ casas ~ 'f')|format(v|float) |replace('.', ',') }}{{ sufixo }}{%- endif -%}
 {%- endmacro %}
 {% set c = aval.calculo if aval else {} %}
+{% set cp = c.campos or {} %}
 <div class="acoes"><button onclick="window.print()">Imprimir</button></div>
 <h1>Relatório de avaliação nutricional</h1>
 <div class="sub">Data da avaliação: {{ data_ref.strftime('%d/%m/%Y') }}</div>
@@ -40,7 +41,8 @@
   <div><strong>Leito:</strong> {{ ctx.leito or '—' }}</div>
   <div><strong>Clínica:</strong> {{ ctx.clinica or '—' }}{% if ctx.enfermaria %} / {{ ctx.enfermaria }}{% endif %}</div>
   <div><strong>Sexo:</strong> {% if ctx.sexo == 'F' %}Feminino{% elif ctx.sexo == 'M' %}Masculino{% else %}—{% endif %}</div>
-  <div><strong>Idade:</strong> {{ ctx.idade if ctx.idade is not none else '—' }}{% if ctx.idade is not none %} anos{% endif %}</div>
+  {% set idade = ctx.idade if ctx.idade is not none else (aval.idade if aval else none) %}
+  <div><strong>Idade:</strong> {{ idade if idade is not none else '—' }}{% if idade is not none %} anos{% endif %}</div>
   <div style="grid-column: span 3;"><strong>Diagnóstico:</strong> {{ ctx.diagnostico or '—' }}</div>
 </div>
 
@@ -59,33 +61,33 @@
   <tr><td>Peso atual</td><td class="n">{{ n(aval.peso_atual, 1, ' kg') }}</td><td class="formula">Medido</td><td>
     {% if aval.edema or aval.ascite or aval.acamado %}Peso pode não ser confiável ({{ [aval.edema and 'edema', aval.ascite and 'ascite', aval.acamado and 'acamado']|select|join(', ') }}){% endif %}</td></tr>
   <tr><td>Estatura</td><td class="n">{{ n(aval.estatura_cm, 0, ' cm') }}</td><td class="formula">Medida</td><td></td></tr>
-  <tr><td>IMC</td><td class="n">{{ n(c.imc, 1, ' kg/m²') }}</td><td class="formula">peso ÷ estatura² (m). OMS adulto: &lt; {{ n(parametros.imc.adulto_baixo_peso) }}; {{ n(parametros.imc.adulto_baixo_peso) }}–{{ n(parametros.imc.adulto_sobrepeso - 0.1) }}; {{ n(parametros.imc.adulto_sobrepeso) }}–{{ n(parametros.imc.adulto_obesidade - 0.1) }}; ≥ {{ n(parametros.imc.adulto_obesidade) }}. Idoso (≥ {{ n(parametros.imc.idade_idoso, 0) }} anos): &lt; {{ n(parametros.imc.idoso_baixo_peso) }} baixo peso, &gt; {{ n(parametros.imc.idoso_excesso) }} excesso.</td>
+  <tr><td>IMC</td><td class="n">{{ n(c.imc, 2, ' kg/m²') }}</td><td class="formula">peso ÷ estatura² (m). OMS adulto: &lt; {{ n(parametros.imc.adulto_baixo_peso) }}; {{ n(parametros.imc.adulto_baixo_peso) }}–{{ n(parametros.imc.adulto_sobrepeso - 0.1) }}; {{ n(parametros.imc.adulto_sobrepeso) }}–{{ n(parametros.imc.adulto_obesidade - 0.1) }}; ≥ {{ n(parametros.imc.adulto_obesidade) }}. Idoso (≥ {{ n(parametros.imc.idade_idoso, 0) }} anos): &lt; {{ n(parametros.imc.idoso_baixo_peso) }} baixo peso, {{ n(parametros.imc.idoso_baixo_peso) }}–{{ n(parametros.imc.idoso_excesso) }} eutrofia, &gt; {{ n(parametros.imc.idoso_excesso) }} sobrepeso (Lipschitz).</td>
     <td>{{ c.imc_classificacao.texto if c.imc_classificacao else '—' }}{% if c.imc_nrs %}<br><span class="formula">NRS 2002: {{ c.imc_nrs.texto }}</span>{% endif %}</td></tr>
-  <tr><td>Peso teórico</td><td class="n">{{ n(c.peso_teorico, 1, ' kg') }}</td><td class="formula">{{ n(parametros.peso_teorico_imc) }} × estatura² (m)</td><td></td></tr>
+  <tr><td>Peso teórico</td><td class="n">{{ n(c.peso_teorico, 1, ' kg') }}</td><td class="formula">{{ cp.peso_teorico.regra if cp.peso_teorico else '' }}</td><td></td></tr>
   <tr><td>Peso habitual</td><td class="n">{{ n(aval.peso_habitual, 1, ' kg') }}</td><td class="formula">Informado</td><td></td></tr>
-  <tr><td>Peso calculado</td><td class="n">{{ n(aval.peso_calculado, 1, ' kg') }}</td><td class="formula">Informado</td><td></td></tr>
-  <tr><td>% perda de peso</td><td class="n">{{ n(c.perda_peso, 1, '%') }}</td><td class="formula">(habitual − atual) ÷ habitual × 100{% if aval.periodo_perda_meses %}, em {{ n(aval.periodo_perda_meses, 0) }} mês(es){% endif %}. Grave: {% for f in parametros.perda_peso %}&gt; {{ n(f.limite_pct) }}% em {{ n(f.meses, 0) }} m{% if not loop.last %}; {% endif %}{% endfor %}</td><td></td></tr>
+  <tr><td>Peso calculado</td><td class="n">{{ n(c.peso_calculado, 1, ' kg') }}</td><td class="formula">{{ cp.peso_calculado.regra if cp.peso_calculado else '' }}</td><td>{{ (cp.peso_calculado.avisos if cp.peso_calculado else [])|join('; ') }}</td></tr>
+  <tr><td>% perda de peso</td><td class="n">{{ n(c.perda_peso, 1, '%') }}</td><td class="formula">(habitual − atual) ÷ habitual × 100{% if aval.periodo_perda_meses %}, em {{ n(aval.periodo_perda_meses, 0) }} mês(es){% endif %}. Significativa: {% for f in parametros.perda_peso %}≥ {{ n(f.limite_pct) }}% em {{ n(f.meses, 0) }} m{% if not loop.last %}; {% endif %}{% endfor %}</td><td></td></tr>
 </table>
 
 <h2>Gasto energético</h2>
 <table>
   <tr><th>Indicador</th><th>Valor</th><th>Fórmula</th></tr>
-  <tr><td>GEB</td><td class="n">{{ n(c.geb, 1, ' kcal') }}</td><td class="formula">Harris-Benedict ({% if ctx.sexo == 'F' %}655,0955 + 9,5634 × peso + 1,8496 × estatura − 4,6756 × idade{% else %}66,4730 + 13,7516 × peso + 5,0033 × estatura − 6,7550 × idade{% endif %})</td></tr>
-  <tr><td>Fatores</td><td class="n">{{ n(aval.fator_atividade, 2) }} × {{ n(aval.fator_injuria, 2) }} × {{ n(c.fator_termico_usado, 2) }}</td><td class="formula">atividade × injúria × térmico{% if aval.temperatura %} (temperatura {{ n(aval.temperatura, 1, ' °C') }}; térmico = 1 + {{ n(parametros.fator_termico.por_grau, 2) }} × (T − {{ n(parametros.fator_termico.temperatura_base, 0) }}) acima de {{ n(parametros.fator_termico.temperatura_base, 0) }} °C){% endif %}</td></tr>
-  <tr><td>GET</td><td class="n">{{ n(c.get, 1, ' kcal') }}</td><td class="formula">GEB × fatores</td></tr>
-  <tr><td>GET/kg</td><td class="n">{{ n(c.get_kg, 1, ' kcal/kg') }}</td><td class="formula">GET ÷ peso atual</td></tr>
+  <tr><td>GEB</td><td class="n">{{ n(c.geb, 0, ' kcal') }}</td><td class="formula">{% if c.geb_formula == 'harris-benedict' %}Harris-Benedict ({% if ctx.sexo == 'F' %}655,0955 + 9,5634 × peso + 1,8496 × estatura − 4,6756 × idade{% else %}66,4730 + 13,7516 × peso + 5,0033 × estatura − 6,7550 × idade{% endif %}){% else %}Mifflin-St Jeor (10 × peso + 6,25 × estatura − 5 × idade {% if ctx.sexo == 'F' %}− 161{% else %}+ 5{% endif %}){% endif %}, com o peso calculado{% if cp.geb and cp.geb.avisos %}. {{ cp.geb.avisos|join('; ') }}{% endif %}</td></tr>
+  <tr><td>Fatores</td><td class="n">{{ n(c.fator_atividade, 2) }} × {{ n(c.fator_injuria, 2) }} × {{ n(c.fator_termico_usado, 2) }}</td><td class="formula">atividade × injúria × térmico{% if aval.temperatura %} (temperatura {{ n(aval.temperatura, 1, ' °C') }}; térmico = 1 + {{ n(parametros.fator_termico.por_grau, 2) }} × (T − {{ n(parametros.fator_termico.temperatura_base, 0) }}) acima de {{ n(parametros.fator_termico.temperatura_base, 0) }} °C){% endif %}</td></tr>
+  <tr><td>GET</td><td class="n">{{ n(c['get'], 0, ' kcal') }}</td><td class="formula">GEB × fatores</td></tr>
+  <tr><td>GET/kg</td><td class="n">{{ n(c.get_kg, 1, ' kcal/kg') }}</td><td class="formula">GET ÷ peso calculado</td></tr>
 </table>
 
 <h2>Composição corporal</h2>
 <table>
   <tr><th>Indicador</th><th>Valor</th><th>Fórmula / referência</th><th>Classificação</th></tr>
   <tr><td>Pregas (bíceps, tríceps, subescapular, supra-ilíaca)</td><td class="n">{{ n(aval.prega_biceps) }} · {{ n(aval.prega_triceps) }} · {{ n(aval.prega_subescapular) }} · {{ n(aval.prega_suprailiaca) }} mm</td><td class="formula">Medidas</td><td></td></tr>
-  <tr><td>% gordura</td><td class="n">{{ n(c.gordura, 1, '%') }}</td><td class="formula">0,153 × soma das 4 pregas + 5,783</td><td></td></tr>
+  <tr><td>% gordura</td><td class="n">{{ n(c.gordura, 1, '%') }}</td><td class="formula">Durnin &amp; Womersley (soma das 4 pregas, por sexo e idade) e Siri</td><td></td></tr>
   <tr><td>Braço</td><td class="n">{{ n(aval.circ_braco, 1, ' cm') }}</td><td class="formula">Medida</td><td></td></tr>
   <tr><td>CMB</td><td class="n">{{ n(c.cmb, 1, ' cm') }}</td><td class="formula">braço (cm) − {{ n(parametros.cmb_fator, 3) }} × tríceps (mm)</td><td></td></tr>
   <tr><td>Panturrilha</td><td class="n">{{ n(aval.circ_panturrilha, 1, ' cm') }}</td><td class="formula">Alerta abaixo de {{ n(parametros.panturrilha_min_cm, 0) }} cm</td><td>{% if aval.circ_panturrilha and aval.circ_panturrilha < parametros.panturrilha_min_cm %}Possível perda de massa muscular{% endif %}</td></tr>
   <tr><td>Abdômen</td><td class="n">{{ n(aval.circ_abdomen, 1, ' cm') }}</td><td class="formula">Homem ≥ {{ n(parametros.abdomen.M.aumentado, 0) }} / ≥ {{ n(parametros.abdomen.M.alto, 0) }}; mulher ≥ {{ n(parametros.abdomen.F.aumentado, 0) }} / ≥ {{ n(parametros.abdomen.F.alto, 0) }}</td><td>{{ c.abdomen_classificacao.texto if c.abdomen_classificacao else '—' }}</td></tr>
-  <tr><td>ASG</td><td class="n">{{ aval.asg or '—' }}</td><td class="formula">Avaliação subjetiva global</td><td></td></tr>
+  <tr><td>NRS 2002</td><td class="n">{{ c.nrs.pontos if c.nrs else '—' }}</td><td class="formula">Triagem de Risco Nutricional (≥ 3 pontos: em risco)</td><td>{{ c.nrs.texto if c.nrs else '' }}</td></tr>
 </table>
 
 <h2>Prescrição</h2>
@@ -93,7 +95,13 @@
   <tr><th>Item</th><th>Valor</th><th>Observação</th></tr>
   <tr><td>Dieta do mapa</td><td>{{ ctx.dieta or '—' }}</td><td class="formula">{% if aval.macros %}Tabela nutricional: {{ aval.macros.fonte }}{% elif ctx.dieta %}Dieta sem cadastro na tabela nutricional{% endif %}</td></tr>
   <tr><td>Volume</td><td class="n">{{ n(aval.volume_pct, 0, '%') }}</td><td></td></tr>
-  <tr><td>Proteína prescrita</td><td class="n">{{ n(c.ptn_g_kg, 2, ' g/kg') }} = {{ n(c.ptn_g_dia, 1, ' g/dia') }}</td><td class="formula">g/kg × peso atual. Faixa: {{ n(parametros.proteina_g_kg.min) }} a {{ n(parametros.proteina_g_kg.max) }} g/kg</td></tr>
+  <tr><td>Proteína prescrita</td><td class="n">{{ n(c.ptn_g_kg, 2, ' g/kg') }} = {{ n(c.ptn_g_dia, 1, ' g/dia') }}</td><td class="formula">g/kg × peso calculado. Faixa: {{ n(parametros.proteina_g_kg.min) }} a {{ n(parametros.proteina_g_kg.max) }} g/kg</td></tr>
+  {% if cp.adequacao_vet and cp.adequacao_vet.valor is not none %}
+  <tr><td>Adequação do VET</td><td class="n">{{ n(cp.adequacao_vet.valor, 1, '%') }}</td><td class="formula">VET da dieta ÷ GET; adequado de {{ n(parametros.adequacao.min, 0) }} a {{ n(parametros.adequacao.max, 0) }}%</td></tr>
+  {% endif %}
+  {% if cp.adequacao_ptn and cp.adequacao_ptn.valor is not none %}
+  <tr><td>Adequação da proteína</td><td class="n">{{ n(cp.adequacao_ptn.valor, 1, '%') }}</td><td class="formula">Ptn da dieta ÷ proteína/dia; adequado de {{ n(parametros.adequacao.min, 0) }} a {{ n(parametros.adequacao.max, 0) }}%</td></tr>
+  {% endif %}
   {% if c.vet_get %}
   <tr><td>VET da dieta × GET</td><td class="n">{{ n(c.vet_get.kcal, 0, ' kcal') }} ({{ n(c.vet_get.pct, 1, '%') }})</td><td class="formula">VET − GET; % sobre o GET</td></tr>
   {% endif %}
