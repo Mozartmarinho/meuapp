@@ -221,10 +221,12 @@
             '#sgCampanhaCard .sg-campanha-cli{margin:0 0 .45rem;font-size:.82rem;color:#64748b}' +
             '#sgCampanhaCard .sg-campanha-txt{margin:0;font-size:.86rem;line-height:1.4;color:#334155}' +
             '#sgCampanhaCard footer{display:flex;gap:.45rem;justify-content:flex-end;padding:0 1rem 1rem}' +
-            '#sgCampanhaCard footer a,#sgCampanhaCard footer button.sg-campanha-sec{display:inline-flex;align-items:center;' +
+            '#sgCampanhaCard footer a,#sgCampanhaCard footer button.sg-campanha-sec,#sgCampanhaCard footer button.sg-campanha-fin{display:inline-flex;align-items:center;' +
             'justify-content:center;padding:.48rem .9rem;border-radius:.35rem;font-size:.8rem;font-weight:700;text-decoration:none;cursor:pointer}' +
             '#sgCampanhaCard footer a{background:#0d9488;color:#fff;border:0}' +
             '#sgCampanhaCard footer button.sg-campanha-sec{background:#e2e8f0;color:#1f2937;border:0}' +
+            '#sgCampanhaCard footer button.sg-campanha-fin{background:#0f766e;color:#fff;border:0}' +
+            '#sgCampanhaCard footer button.sg-campanha-fin[hidden]{display:none}' +
             '#sgCampanhaSomLock{position:fixed;inset:0;z-index:5800;display:none;align-items:center;justify-content:center;' +
             'padding:1rem;background:rgba(8,32,31,.62)}' +
             '#sgCampanhaSomLock.is-open{display:flex}' +
@@ -348,6 +350,7 @@
             '</div>' +
             '<footer>' +
             '<button type="button" class="sg-campanha-sec" id="sgCampanhaFechar">Fechar</button>' +
+            '<button type="button" class="sg-campanha-fin" id="sgCampanhaFinalizar" hidden>Finalizar chamado</button>' +
             '<a id="sgCampanhaAtender" href="#">Atender</a>' +
             '</footer></div>';
         document.body.appendChild(overlay);
@@ -356,6 +359,7 @@
         });
         document.getElementById('sgCampanhaX').addEventListener('click', fechar);
         document.getElementById('sgCampanhaFechar').addEventListener('click', fechar);
+        document.getElementById('sgCampanhaFinalizar').addEventListener('click', finalizarDoAviso);
         document.getElementById('sgCampanhaAtender').addEventListener('click', function () {
             var href = this.getAttribute('href') || '';
             var match = href.match(/atender=(\d+)/);
@@ -371,11 +375,51 @@
         document.getElementById('sgCampanhaTxt').textContent = item.titulo || 'Um novo ticket foi aberto.';
         var link = document.getElementById('sgCampanhaAtender');
         link.href = item.url || '/chamados';
+        var btnFin = document.getElementById('sgCampanhaFinalizar');
+        if (btnFin) {
+            btnFin.hidden = !item.pode_finalizar;
+            btnFin.disabled = false;
+            btnFin.setAttribute('data-id', item.pode_finalizar ? String(item.id) : '');
+        }
         overlay.classList.add('is-open');
         aberto = true;
         marcarPendente(item);
         if (!somLiberado) mostrarPedidoSom();
         else garantirLembrete();
+    }
+
+    function finalizarDoAviso() {
+        var btn = document.getElementById('sgCampanhaFinalizar');
+        var id = btn ? btn.getAttribute('data-id') : '';
+        if (!btn || !id) return;
+        btn.disabled = true;
+        var fd = new FormData();
+        fd.append('acao', 'finalizar');
+        fd.append('status', 'Atendido');
+        fetch('/api/chamados/' + id + '/atender', {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin',
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
+        .then(function (res) {
+            btn.disabled = false;
+            if (!res.ok || !res.data || !(res.data.ok || res.data.success)) {
+                alert((res.data && res.data.message) || 'Não foi possível finalizar o chamado.');
+                return;
+            }
+            limparPendente(parseInt(id, 10));
+            var overlay = document.getElementById('sgCampanhaOverlay');
+            if (overlay) overlay.classList.remove('is-open');
+            aberto = false;
+            if (fila.length) mostrar(fila.shift());
+            else atualizarChip();
+        })
+        .catch(function () {
+            btn.disabled = false;
+            alert('Não foi possível finalizar o chamado.');
+        });
     }
 
     function fechar() {

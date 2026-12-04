@@ -107,7 +107,7 @@
     {% for tab in bloco.tabelas %}
       {% if r.modo == 'substituicao' or bloco.tabelas|length > 1 %}<h3>{{ tab.titulo }}</h3>{% endif %}
       {% if tab.linhas %}
-      <table{% if r.modo == 'pratos_dietas' %} class="cols-inteiras"{% endif %}>
+      <table class="cols-inteiras">
         <thead>
           <tr>
             <th class="item">{{ tab.rotulo or 'ITEM' }}</th>
@@ -127,6 +127,7 @@
             <td class="num">{{ row.total }}</td>
           </tr>
           {% endfor %}
+          {% if r.imprimir_total_geral is not defined or r.imprimir_total_geral %}
           <tr class="geral">
             <td class="nome">TOTAL</td>
             {% for c in tab.colunas %}
@@ -134,6 +135,7 @@
             {% endfor %}
             <td class="num">{{ tab.totais.total }}</td>
           </tr>
+          {% endif %}
         </tbody>
       </table>
       {% else %}
@@ -147,6 +149,9 @@
         {{ bloco.pacientes }} paciente(s) na refeição
         {% elif r.modo == 'substituicao' %}
         {{ bloco.trocas }} paciente(s) com substituição
+        {% elif r.modo == 'dietas_refeicoes' %}
+        {{ bloco.pacientes }} paciente(s) na refeição
+        {% if bloco.fontes %} · mapa {{ bloco.fontes.mapa }} · acompanhantes {{ bloco.fontes.acompanhantes }} · funcionários {{ bloco.fontes.funcionarios }}{% endif %}
         {% else %}
         {{ bloco.porcoes }} porção(ões) de alimento
         {% endif %}

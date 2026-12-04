@@ -17,6 +17,9 @@
 {% else %}
 <span class="tk-com-tec" title="Chamado já atribuído">Com {{ c.atendente.nome if c.atendente else 'técnico' }}</span>
 {% endif %}
+{% if eh_gestor and c.status not in ('Atendido', 'Concluído') %}
+<button type="button" class="btn btn-sm btn-finalizar btn-finalizar-direto" data-id="{{ c.id }}" data-numero="{{ c.numero_chamado }}">Finalizar</button>
+{% endif %}
 {%- endmacro %}
 <div class="mdk-tickets-page chamados-page">
     <div class="mdk-tickets-head">
@@ -299,7 +302,7 @@
                             <option value="{{ t.id }}">{{ t.nome }}{% if t.funcao_label %} — {{ t.funcao_label }}{% endif %}</option>
                             {% endfor %}
                         </select>
-                        <span class="at-hint">O chamado sai da fila dos outros e fica só com o técnico escolhido.</span>
+                        <span class="at-hint">Grave ou encaminhe para deixar o chamado só com o técnico escolhido. Finalizar encerra o chamado.</span>
                     </div>
                     {% endif %}
                     <div class="form-group">
@@ -340,8 +343,8 @@
                 {% endif %}
             </div>
             <div class="nc-footer">
-                <button type="button" class="btn nc-btn-muted" id="btnFecharAt">
-                    <i class="fas fa-times"></i> Fechar
+                    <button type="button" class="btn nc-btn-muted" id="btnFecharAt">
+                    <i class="fas fa-times"></i> Sair sem finalizar
                 </button>
                 <div class="nc-footer-right">
                     <button type="submit" class="btn btn-secondary" id="btnEncaminharAt" data-acao="encaminhar">
@@ -960,6 +963,7 @@ body.modal-open { overflow: hidden; }
     let podeDevolver = false;
     let setorDevolver = '';
     let instrucoesOrigem = '';
+    let tecnicoVinculadoId = '';
     let estoqueItensCache = {{ (estoque_itens or [])|tojson }};
     let estoqueUsos = []; // [{estoque_id, produto, marca, modelo, quantidade, disponivel}]
     let estoqueQtdItem = null; // item sendo selecionado no mini-dialog de qtd
@@ -1388,7 +1392,12 @@ body.modal-open { overflow: hidden; }
                 document.getElementById('at_instrucoes').value = instrucoesOrigem || 'Aguardar peça';
             }
         } else {
-            btnEncaminhar.innerHTML = '<i class="fas fa-share"></i> Encaminhar';
+            const selTecBtn = document.getElementById('at_tecnico');
+            if (selTecBtn && selTecBtn.value) {
+                btnEncaminhar.innerHTML = '<i class="fas fa-share"></i> Reencaminhar para o técnico';
+            } else {
+                btnEncaminhar.innerHTML = '<i class="fas fa-share"></i> Encaminhar';
+            }
             if (encTitle) {
                 encTitle.textContent = encTitle.getAttribute('data-titulo') || 'Encaminhar para outro setor';
             }
@@ -1461,6 +1470,7 @@ body.modal-open { overflow: hidden; }
             }
         }
         const tecVinculado = data.atribuido_tecnico_id ? String(data.atribuido_tecnico_id) : '';
+        tecnicoVinculadoId = tecVinculado;
         const selTec = document.getElementById('at_tecnico');
         if (selTec) selTec.value = tecVinculado;
         const selFin = document.getElementById('at_tecnico_finalizar');
@@ -1514,7 +1524,47 @@ body.modal-open { overflow: hidden; }
         });
     }
 
+    function finalizarDireto(btn) {
+        const id = btn.getAttribute('data-id');
+        const numero = btn.getAttribute('data-numero') || 'chamado';
+        if (!id || !window.confirm('Finalizar ' + numero + '?')) return;
+        btn.disabled = true;
+        const fd = new FormData();
+        fd.set('acao', 'finalizar');
+        fd.set('status', 'Atendido');
+        fetch('/api/chamados/' + id + '/atender', {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin',
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        })
+        .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
+        .then(function (res) {
+            if (res.ok && res.data && (res.data.ok || res.data.success)) {
+                if (window.sgCampanhaParar) window.sgCampanhaParar(parseInt(id, 10));
+                location.href = '{{ url_for("main.listar_chamados") }}';
+                return;
+            }
+            alert((res.data && res.data.message) || 'Não foi possível finalizar o chamado.');
+            btn.disabled = false;
+        })
+        .catch(function () {
+            alert('Não foi possível finalizar o chamado.');
+            btn.disabled = false;
+        });
+    }
+
     document.addEventListener('click', function (e) {
+        const fin = e.target.closest('.btn-finalizar-direto');
+        if (fin) {
+            e.preventDefault();
+            e.stopPropagation();
+            finalizarDireto(fin);
+            return;
+        }
         const btn = e.target.closest('.btn-atender');
         if (!btn) return;
         const id = btn.getAttribute('data-id');
@@ -1597,6 +1647,8 @@ body.modal-open { overflow: hidden; }
     document.getElementById('at_aguardar_peca').addEventListener('change', function () {
         atualizarAcoes();
     });
+    const selTecnicoAt = document.getElementById('at_tecnico');
+    if (selTecnicoAt) selTecnicoAt.addEventListener('change', atualizarAcoes);
     document.getElementById('at_status').addEventListener('change', function () {
         document.getElementById('at_aguardar_peca').checked = this.value === 'Aguardar peça';
         atualizarAcoes();
@@ -1649,6 +1701,13 @@ body.modal-open { overflow: hidden; }
         const notas = (document.getElementById('at_notas').value || '').trim();
         if (peca && acao === 'encaminhar') {
             document.getElementById('at_setor').value = 'Compras';
+        }
+        const selTecGravar = document.getElementById('at_tecnico');
+        if (acao === 'salvar' && selTecGravar && selTecGravar.value && selTecGravar.value !== (tecnicoVinculadoId || '')) {
+            if (!(document.getElementById('at_instrucoes').value || '').trim()) {
+                alert('Informe o que precisa fazer para o técnico.');
+                return;
+            }
         }
         if (acao === 'encaminhar') {
             const selTec = document.getElementById('at_tecnico');

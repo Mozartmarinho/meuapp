@@ -22,7 +22,12 @@ import requests
 from sqlalchemy import func
 
 from models import db
-from models_pesagem import PesagemLeitura, PesagemWhatsAppDestino, PesagemWhatsAppEnvio
+from models_pesagem import (
+    PesagemCliente,
+    PesagemLeitura,
+    PesagemWhatsAppDestino,
+    PesagemWhatsAppEnvio,
+)
 
 logger = logging.getLogger('whatsapp_pesagem')
 
@@ -119,17 +124,123 @@ def totais_liquido_do_dia(dia=None):
     return totais_liquido_do_periodo(dia, dia)
 
 
+def totais_contratos_do_periodo(inicio, fim):
+    """Nome e total de cada contrato cadastrado, inclusive quem não pesou no mês."""
+    inicio_dt = datetime.combine(inicio, dt_time.min)
+    fim_dt = datetime.combine(fim + timedelta(days=1), dt_time.min)
+    por_id = {}
+    for cli in PesagemCliente.query.order_by(PesagemCliente.nome).all():
+        por_id[cli.id] = {
+            'cliente_id': cli.id,
+            'nome': (cli.nome or '').strip() or 'Sem cadastro',
+            'total': 0.0,
+            'quantidade': 0,
+        }
+    rows = (
+        db.session.query(
+            PesagemLeitura.cliente_id,
+            PesagemLeitura.cliente_nome,
+            func.sum(peso_liquido_expr()),
+            func.count(PesagemLeitura.id),
+        )
+        .filter(
+            PesagemLeitura.data_leitura >= inicio_dt,
+            PesagemLeitura.data_leitura < fim_dt,
+        )
+        .group_by(PesagemLeitura.cliente_id, PesagemLeitura.cliente_nome)
+        .all()
+    )
+    extras = {}
+    for cliente_id, nome, soma, qtd in rows:
+        label = (nome or '').strip() or 'Sem cadastro'
+        peso = float(soma or 0)
+        quantidade = int(qtd or 0)
+        if cliente_id and cliente_id in por_id:
+            por_id[cliente_id]['total'] += peso
+            por_id[cliente_id]['quantidade'] += quantidade
+            continue
+        if cliente_id:
+            item = por_id.setdefault(cliente_id, {
+                'cliente_id': cliente_id,
+                'nome': label,
+                'total': 0.0,
+                'quantidade': 0,
+            })
+            item['total'] += peso
+            item['quantidade'] += quantidade
+            continue
+        chave = label.casefold()
+        extra = extras.setdefault(chave, {
+            'cliente_id': None,
+            'nome': label,
+            'total': 0.0,
+            'quantidade': 0,
+        })
+        extra['total'] += peso
+        extra['quantidade'] += quantidade
+    itens = list(por_id.values()) + list(extras.values())
+    itens.sort(key=lambda item: item['nome'].casefold())
+    return itens
+
+
+_MESES_PT = (
+    'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+)
+
+
+def fim_do_mes(ano, mes):
+    return date(ano, mes, calendar.monthrange(ano, mes)[1])
+
+
+def meses_fechados(hoje=None, quantidade=36):
+    """Meses já encerrados, do mais recente para o mais antigo."""
+    hoje = hoje or date.today()
+    ano, mes = hoje.year, hoje.month
+    if not eh_ultimo_dia_mes(hoje):
+        mes -= 1
+        if mes == 0:
+            mes, ano = 12, ano - 1
+    itens = []
+    for _ in range(quantidade):
+        itens.append({
+            'value': '%04d-%02d' % (ano, mes),
+            'label': '%s/%d' % (_MESES_PT[mes - 1], ano),
+        })
+        mes -= 1
+        if mes == 0:
+            mes, ano = 12, ano - 1
+    return itens
+
+
+def parse_mes_fechado(valor, hoje=None):
+    """Aceita AAAA-MM somente se o mês já terminou (ou é o próprio último dia)."""
+    hoje = hoje or date.today()
+    texto = str(valor or '').strip()
+    try:
+        ano_s, mes_s = texto.split('-', 1)
+        ano, mes = int(ano_s), int(mes_s)
+        if ano < 2000 or ano > 2100 or not 1 <= mes <= 12:
+            raise ValueError
+        fim = fim_do_mes(ano, mes)
+    except (TypeError, ValueError):
+        return None, 'Selecione o mês fechado.'
+    if fim > hoje:
+        return None, 'Esse mês ainda não fechou. Escolha um mês já encerrado.'
+    return fim, None
+
+
 def eh_ultimo_dia_mes(dia):
     """28, 29, 30 ou 31, conforme o calendário daquele mês."""
     return dia.day == calendar.monthrange(dia.year, dia.month)[1]
 
 
 def pdf_fechamento_mes(dia):
-    """PDF com a soma de cada cliente do dia 1 até o fim do mês."""
+    """PDF com o nome e o total líquido de cada contrato, do dia 1 até o fim do mês."""
     from pesagem_export import gerar_pdf
 
     inicio = dia.replace(day=1)
-    totais = totais_liquido_do_periodo(inicio, dia)
+    totais = totais_contratos_do_periodo(inicio, dia)
     linhas = []
     for item in totais:
         linhas.append([
@@ -146,10 +257,10 @@ def pdf_fechamento_mes(dia):
         [
             'São Geraldo Service',
             'Período: %s a %s' % (inicio.strftime('%d/%m/%Y'), dia.strftime('%d/%m/%Y')),
-            'Soma totalizada de cada cliente',
+            'Nome e total de cada contrato',
         ],
         (
-            ('Cliente', 280, 'L'),
+            ('Contrato', 280, 'L'),
             ('Pesagens', 90, 'R'),
             ('Total líquido (kg)', 150, 'R'),
         ),
@@ -670,16 +781,24 @@ def _ja_enviou(destino_id, dia, tipo):
 
 
 def _gravar_envio(destino, dia, tipo, status, corpo, erro=None):
-    row = PesagemWhatsAppEnvio(
-        destino_id=destino.id,
-        data_ref=dia,
-        tipo=tipo,
-        enviado_em=datetime.now(),
-        status=status,
-        erro=(erro or '')[:255] or None,
-        corpo=corpo,
-    )
-    db.session.add(row)
+    existente = PesagemWhatsAppEnvio.query.filter_by(
+        destino_id=destino.id, data_ref=dia, tipo=tipo,
+    ).first()
+    if existente:
+        existente.enviado_em = datetime.now()
+        existente.status = status
+        existente.erro = (erro or '')[:255] or None
+        existente.corpo = corpo
+    else:
+        db.session.add(PesagemWhatsAppEnvio(
+            destino_id=destino.id,
+            data_ref=dia,
+            tipo=tipo,
+            enviado_em=datetime.now(),
+            status=status,
+            erro=(erro or '')[:255] or None,
+            corpo=corpo,
+        ))
     try:
         db.session.commit()
         return True
@@ -729,7 +848,7 @@ def enviar_fechamento_mes(destino, dia, sender=None):
     sender = sender or send_whatsapp_documento
     pdf, totais, inicio = pdf_fechamento_mes(dia)
     nome = 'fechamento-pesagem-%s.pdf' % inicio.strftime('%Y-%m')
-    caption = 'Fechamento do mês %s — soma de cada cliente.' % inicio.strftime('%m/%Y')
+    caption = 'Fechamento do mês %s — nome e total de cada contrato.' % inicio.strftime('%m/%Y')
     corpo = caption + '\n\n' + montar_linhas_totais(totais)
     result = sender(destino.telefone, pdf, nome, caption)
     ok = bool(result and result.get('ok'))

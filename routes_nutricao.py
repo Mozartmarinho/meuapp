@@ -4692,7 +4692,7 @@ def totalizacao_dietas_refeicoes_imprimir():
         imprimir_total_geral=imprimir_total,
     )
     return render_template(
-        'nutricao_totalizacao_dietas_refeicoes_print.html',
+        'nutricao_totalizacao_alimentos_print.html',
         r=rel,
         **active('totalizacao_dietas_refeicoes')
     )
@@ -4719,8 +4719,8 @@ def totalizacao_substituicoes():
     seed_nutricao()
     return render_template(
         'nutricao_totalizacao_alimentos.html',
-        titulo='Totalização de substituição de alimentos',
-        subtitulo='Só o que foi trocado no cardápio: o que entrou e o que saiu, por clínica ou enfermaria.',
+        titulo='Totalização do consumo (com substituição)',
+        subtitulo='Só as substituições: o que entrou e o que saiu do cardápio, por clínica.',
         imprimir_url='/nutricao/totalizacao-substituicoes/imprimir',
         **_filtros_alimentos_ctx(),
         **active('totalizacao_substituicoes')
@@ -4749,9 +4749,10 @@ def totalizacao_consumo():
     seed_nutricao()
     return render_template(
         'nutricao_totalizacao_alimentos.html',
-        titulo='Totalização do consumo (com substituição)',
-        subtitulo='Tudo que foi servido ou gasto no dia, já com a substituição aplicada no cardápio.',
+        titulo='Totalização do consumo',
+        subtitulo='Relatório completo do que foi servido, com a substituição aplicada e uma coluna por clínica.',
         imprimir_url='/nutricao/totalizacao-consumo/imprimir',
+        opcao_sem_substituicao=True,
         **_filtros_alimentos_ctx(),
         **active('totalizacao_consumo')
     )
@@ -4761,11 +4762,13 @@ def totalizacao_consumo():
 def totalizacao_consumo_imprimir():
     seed_nutricao()
     data_ref, imprimir_por, filtros, horarios = _args_totalizacao_alimentos()
+    sem_substituicao = str(request.args.get('sem_substituicao', '')).lower() in ('1', 'true', 'sim')
     rel = gerar_totalizacao_consumo(
         data_ref=data_ref,
         imprimir_por=imprimir_por,
         filtros=filtros,
         horarios=horarios,
+        com_substituicao=not sem_substituicao,
     )
     return render_template(
         'nutricao_totalizacao_alimentos_print.html',
