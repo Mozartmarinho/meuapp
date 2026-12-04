@@ -495,15 +495,21 @@ def _pode_tomar_chamado(chamado, user):
     """Só o técnico que já atendeu (ou admin) assume o ticket."""
     if not user:
         return False
+    gestor = _gestor_de_chamados(user)
     atribuido = getattr(chamado, 'atribuido_usuario_id', None)
-    if atribuido and atribuido != user.id and not _eh_gestor(user):
+    if atribuido and atribuido != user.id and not gestor:
         return False
     atendente_id = getattr(chamado, 'atendente_id', None)
     if not atendente_id:
         return True
     if atendente_id == user.id:
         return True
-    return _eh_gestor(user)
+    return gestor
+
+
+def _gestor_de_chamados(user):
+    """Admin, gestor ou supervisor: pode atender ou reencaminhar o chamado de outro técnico."""
+    return _eh_gestor(user) or _ve_todos_tickets(user)
 
 
 def _bloqueio_atendimento(chamado, user):
@@ -584,6 +590,9 @@ def _liberar_sessao_atendimento(chamado, user):
         chamado.atendendo_em = None
         chamado.abertura_atendimento_id = None
         chamado.atendente_id = atribuido
+        # O gestor só olhou ou gravou: o toque volta para o técnico atribuído.
+        if not status_fechado(chamado.status) and (chamado.status or '') == STATUS_EM_ANDAMENTO:
+            chamado.status = STATUS_CAMPANHA_AGUARDANDO
         db.session.commit()
         return True
     chamado.atendendo_em = None
@@ -641,12 +650,17 @@ def _ve_todos_tickets(usuario):
 
 
 def usuario_pode_atribuir_chamado(usuario):
-    """Técnico, gestor ou assistente com a permissão marcada no cadastro."""
+    """Técnico ou assistente com a permissão marcada no cadastro.
+
+    O gestor sempre pode reencaminhar o chamado para outro técnico.
+    """
     if not usuario:
         return False
     try:
         for tec in _registros_tecnico_usuario(usuario):
             funcao = (getattr(tec, 'funcao', None) or '').strip().lower()
+            if funcao == 'gestor':
+                return True
             if funcao in FUNCOES_PODE_ATRIBUIR and bool(getattr(tec, 'pode_atribuir', False)):
                 return True
     except Exception:
@@ -3108,7 +3122,7 @@ def listar_chamados():
         atender_id=request.args.get('atender', type=int),
         user_setor=setor,
         eu_id=user.id if user else 0,
-        eh_gestor=_eh_gestor(user),
+        eh_gestor=_gestor_de_chamados(user),
         primeiro_nome=_primeiro_nome(user),
         tickets_index=[{'id': c.id, 'numero': c.numero_chamado} for c in chamados],
         mesas=mesas_ativas(),
@@ -3541,6 +3555,16 @@ def _payload_campanha(chamado):
     }
 
 
+def _tem_chamado_atribuido_aguardando(user):
+    """Técnico sem mesa também ouve o toque do chamado atribuído a ele."""
+    if not user:
+        return False
+    return db.session.query(Chamado.id).filter(
+        Chamado.atribuido_usuario_id == user.id,
+        Chamado.status == STATUS_CAMPANHA_AGUARDANDO,
+    ).first() is not None
+
+
 @main.route('/api/chamados/campanha')
 def api_campanha_ticket():
     """Tickets novos e ainda sem atendimento para campainha enquanto técnico/supervisor/gestor está logado."""
@@ -3550,7 +3574,7 @@ def api_campanha_ticket():
         return jsonify(vazio), 401
     _reabrir_reagendados_do_dia()
     user = Usuario.query.get(session['user_id'])
-    if not _recebe_campanha_ticket(user):
+    if not _recebe_campanha_ticket(user) and not _tem_chamado_atribuido_aguardando(user):
         vazio['ok'] = True
         return jsonify(vazio)
     after_id = request.args.get('after_id', type=int) or 0
@@ -4189,7 +4213,9 @@ def _atribuir_chamado_a_tecnico(chamado, user, tecnico_id_raw, instrucoes):
     chamado.atribuido_usuario_id = tec.usuario_id
     chamado.atendente_id = tec.usuario_id
     chamado.atendendo_em = None
-    chamado.status = STATUS_ENCAMINHADO
+    chamado.abertura_atendimento_id = None
+    # Fica aguardando o técnico: o toque continua para ele até abrir o chamado.
+    chamado.status = STATUS_CAMPANHA_AGUARDANDO
     return de_setor, (tec.nome or 'Técnico')
 
 

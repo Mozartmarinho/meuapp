@@ -596,6 +596,71 @@ class EncaminharTecnicoTest(unittest.TestCase):
         self.assertEqual(chamado.atendente_id, bruno.id)
         self.assertEqual(chamado.atribuido_usuario_id, bruno.id)
 
+    def _ids_retomados(self, user):
+        camp = self._login(user).get('/api/chamados/campanha?after_id=0').get_json()
+        return [c['id'] for c in camp.get('retomados', [])]
+
+    def test_encaminhado_toca_para_o_tecnico_ate_atender(self):
+        ana = self._tecnico('Ana Técnica', 'ana-toca@example.com', pode_atribuir=True)
+        bruno = self._tecnico('Bruno Técnico', 'bruno-toca@example.com')
+        opener = self._usuario('Solicitante', 'abre-toca@example.com')
+        tec_bruno = ChamadoTecnico.query.filter_by(usuario_id=bruno.id).one()
+        chamado = self._chamado(opener, 'OS000050')
+        enc = self._login(ana).post('/api/chamados/%s/atender' % chamado.id, data={
+            'acao': 'encaminhar',
+            'tecnico_destino_id': str(tec_bruno.id),
+            'instrucoes': 'Ver no local',
+        })
+        self.assertEqual(enc.status_code, 200, enc.get_json())
+        db.session.refresh(chamado)
+        self.assertEqual(chamado.status, 'Pendente')
+        self.assertIn(chamado.id, self._ids_retomados(bruno))
+        self.assertNotIn(chamado.id, self._ids_retomados(ana))
+
+        client_bruno = self._login(bruno)
+        self.assertEqual(client_bruno.get('/api/chamados/%s/atender' % chamado.id).status_code, 200)
+        db.session.refresh(chamado)
+        self.assertEqual(chamado.status, 'Em Andamento')
+        self.assertNotIn(chamado.id, self._ids_retomados(bruno))
+
+    def test_gestor_atende_ou_reencaminha_chamado_atribuido(self):
+        ana = self._tecnico('Ana Técnica', 'ana-ges@example.com')
+        bruno = self._tecnico('Bruno Técnico', 'bruno-ges@example.com')
+        gestor = self._tecnico('Gestora', 'gestora@example.com', funcao='gestor')
+        opener = self._usuario('Solicitante', 'abre-ges@example.com')
+        tec_bruno = ChamadoTecnico.query.filter_by(usuario_id=bruno.id).one()
+        chamado = self._chamado(opener, 'OS000051')
+        chamado.atribuido_usuario_id = ana.id
+        chamado.atendente_id = ana.id
+        db.session.commit()
+
+        lista = self._login(gestor).get('/chamados').get_data(as_text=True)
+        self.assertIn('btn-atender" data-id="%s"' % chamado.id, lista)
+        self.assertIn('id="at_tecnico"', lista)
+
+        client = self._login(gestor)
+        self.assertEqual(client.get('/api/chamados/%s/atender' % chamado.id).status_code, 200)
+        self.assertEqual(
+            client.post('/api/chamados/%s/liberar-atendimento' % chamado.id).status_code, 200,
+        )
+        db.session.refresh(chamado)
+        self.assertEqual(chamado.status, 'Pendente')
+        self.assertEqual(chamado.atendente_id, ana.id)
+        self.assertIn(chamado.id, self._ids_retomados(ana))
+
+        self.assertEqual(client.get('/api/chamados/%s/atender' % chamado.id).status_code, 200)
+        enc = client.post('/api/chamados/%s/atender' % chamado.id, data={
+            'acao': 'encaminhar',
+            'tecnico_destino_id': str(tec_bruno.id),
+            'instrucoes': 'Assumir este',
+        })
+        self.assertEqual(enc.status_code, 200, enc.get_json())
+        db.session.refresh(chamado)
+        self.assertEqual(chamado.atribuido_usuario_id, bruno.id)
+        self.assertEqual(chamado.status, 'Pendente')
+        self.assertIn(chamado.id, self._ids_retomados(bruno))
+        self.assertNotIn(chamado.id, self._ids_retomados(ana))
+
 
 if __name__ == '__main__':
     unittest.main()
