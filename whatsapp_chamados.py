@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from models import (
     Chamado,
@@ -50,6 +50,13 @@ ETAPA_DEFEITO = 'wait_defeito'
 ETAPA_IDLE = 'idle'
 ETAPA_AVALIACAO = 'avaliacao'
 FUNCOES_AVISO_ABERTURA = ('supervisor', 'gestor')
+# Conversa parada há mais que isso é descartada: o próximo "oi" começa do zero.
+EXPIRACAO_CONVERSA = timedelta(hours=2)
+ETAPAS_SEM_CONVERSA = (ETAPA_NOVO, ETAPA_IDLE, '')
+MSG_CONVERSA_EXPIRADA = (
+    'Sua conversa anterior ficou parada por mais de 2 horas e foi encerrada. '
+    'Vamos começar um novo atendimento.'
+)
 MAX_DEFEITO_WHATSAPP = 400
 TIPOS_TICKET = (
     ('equipamento', 'Equipamento'),
@@ -242,6 +249,26 @@ def obter_usuario(telefone):
         db.session.add(row)
         db.session.flush()
     return row
+
+
+def expirar_conversa_parada(usuario, agora_utc=None):
+    """Apaga o passo e o contexto de uma conversa sem resposta há mais de 2 horas.
+
+    Mantém o cadastro (nome, unidade e setor). Retorna True quando a conversa foi reiniciada.
+    """
+    if not usuario or (usuario.etapa or '') in ETAPAS_SEM_CONVERSA:
+        return False
+    ultima = usuario.atualizado_em
+    if not ultima:
+        return False
+    if getattr(ultima, 'tzinfo', None) is not None:
+        ultima = ultima.replace(tzinfo=None)
+    agora_utc = agora_utc or datetime.utcnow()
+    if agora_utc - ultima <= EXPIRACAO_CONVERSA:
+        return False
+    usuario.etapa = ETAPA_NOVO
+    usuario.lista_json = None
+    return True
 
 
 def _tecnico_bot():
@@ -855,7 +882,10 @@ def process_inbound(telefone, texto, sender=None, agora=None, jid=None):
 
     texto = (texto or '').strip()
     _log(usuario, 'in', texto)
-    usuario.atualizado_em = datetime.utcnow()
+    agora_utc = datetime.utcnow()
+    if expirar_conversa_parada(usuario, agora_utc):
+        send(MSG_CONVERSA_EXPIRADA)
+    usuario.atualizado_em = agora_utc
 
     if not texto:
         send('Por favor envie a resposta em texto.')

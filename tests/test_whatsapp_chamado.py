@@ -195,6 +195,38 @@ class WhatsAppChamadoTest(unittest.TestCase):
         self.assertEqual(chamado.canal_abertura, 'WhatsApp')
         self.assertTrue((chamado.contato_abertura or '').endswith('21988880000'))
 
+    def _cadastrado_no_patrimonio(self, phone, horas_parado):
+        from datetime import timedelta
+        from whatsapp_pesagem import normalizar_telefone
+        row = WhatsAppChamadoUsuario(
+            telefone=normalizar_telefone(phone), nome='Ana Souza', cliente_id=self.cli.id, setor_id=self.setor.id,
+            etapa='wait_patrimonio', lista_json=json.dumps({'ticket_tipo': 'equipamento'}),
+        )
+        db.session.add(row)
+        db.session.commit()
+        row.atualizado_em = datetime.utcnow() - timedelta(hours=horas_parado)
+        db.session.commit()
+        return row
+
+    def test_conversa_parada_mais_de_2h_recomeca(self):
+        phone = '21966660000'
+        row_id = self._cadastrado_no_patrimonio(phone, 3).id
+        r = self._send(phone, 'PAT-100')
+        self.assertTrue(any('mais de 2 horas' in m for m in r['replies']))
+        self.assertTrue(any('Você ainda continua' in m for m in r['replies']))
+        row = WhatsAppChamadoUsuario.query.get(row_id)
+        self.assertEqual(row.etapa, 'wait_confirm')
+        self.assertIsNone(json.loads(row.lista_json or '{}').get('ticket_tipo'))
+        self.assertEqual(row.nome, 'Ana Souza')
+        self.assertEqual(Chamado.query.count(), 0)
+
+    def test_conversa_parada_menos_de_2h_continua(self):
+        phone = '21966661111'
+        self._cadastrado_no_patrimonio(phone, 1)
+        r = self._send(phone, 'PAT-100')
+        self.assertFalse(any('mais de 2 horas' in m for m in r['replies']))
+        self.assertTrue(any('mesa de serviço' in m.lower() for m in r['replies']))
+
     def test_usuario_cadastrado_confirma_e_edita(self):
         phone = '21977770000'
         self._send(phone, 'Oi')
