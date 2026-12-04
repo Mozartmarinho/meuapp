@@ -24,7 +24,7 @@
     })();
     </script>
     {% set cadastro_pages = active_page in ['cadastro_pacientes','cadastro_unificar_paciente','cadastro_clinicas','cadastro_enfermarias','cadastro_leitos','cadastro_categorias','cadastro_grupos_dietas','cadastro_dietas','cadastro_vias','cadastro_uma_formula','cadastro_uma_enteral','cadastro_uma_suplemento','cadastro_uma_lve','cadastro_tipos_refeicao','cadastro_cardapios','cadastro_precos_refeicoes','cadastro_nutricional','cadastro_pratos_liquidos','cadastro_produtos','cadastro_fornecedores','cadastro_etiquetas'] %}
-    {% set impressoes_pages = active_page in ['relatorio_mapa_uma','impressao_etiquetas','impressao_mapa','impressao_mapa_distribuicao','totalizacao_dietas_refeicoes','totalizacao_substituicoes','totalizacao_consumo','cardapio_servido'] %}
+    {% set impressoes_pages = active_page in ['relatorio_mapa_uma','impressao_etiquetas','impressao_mapa','impressao_mapa_distribuicao','totalizacao_dietas_refeicoes','totalizacao_substituicoes','totalizacao_consumo','totalizacao_pratos_dietas','cardapio_servido'] %}
     {% set financeiro_pages = active_page in ['relatorios','faturamento','faturamento_valores'] %}
     <header class="app-topbar">
         <button type="button" class="menu-toggle" id="menuToggle" aria-label="Recuar menu" aria-expanded="true" aria-controls="appSidebar">
@@ -337,6 +337,14 @@
                         <a href="{{ url_for('nutricao.totalizacao_consumo') }}" class="{% if active_page == 'totalizacao_consumo' %}active{% endif %}" title="Totalização do consumo">
                             <i class="fas fa-chart-bar menu-icon"></i>
                             <span class="menu-label">Totalização do consumo</span>
+                        </a>
+                    </li>
+                    {% endif %}
+                    {% if nut_ok('totalizacao_pratos_dietas') %}
+                    <li>
+                        <a href="{{ url_for('nutricao.totalizacao_pratos_dietas') }}" class="{% if active_page == 'totalizacao_pratos_dietas' %}active{% endif %}" title="Totalização de pratos e dietas">
+                            <i class="fas fa-table menu-icon"></i>
+                            <span class="menu-label">Totalização de pratos e dietas</span>
                         </a>
                     </li>
                     {% endif %}

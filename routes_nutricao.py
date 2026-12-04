@@ -117,6 +117,7 @@ from nutricao_service import (
     totalizacao_dietas_refeicoes as gerar_totalizacao_dietas_refeicoes,
     totalizacao_substituicao_alimentos as gerar_totalizacao_substituicoes,
     totalizacao_consumo_alimentos as gerar_totalizacao_consumo,
+    totalizacao_pratos_dietas as gerar_totalizacao_pratos_dietas,
     impressao_cardapio_servido as gerar_cardapio_servido,
     listar_avisos_alta_mapa,
     aplicar_avisos_alta_mapa,
@@ -214,6 +215,7 @@ def _chaves_menu_nutricao(path, method):
         ('/nutricao/precos-refeicoes', ('cadastro_precos_refeicoes',), ('cadastro_precos_refeicoes',)),
         ('/nutricao/api/relatorio-mapa-uma', ('relatorio_mapa_uma',), ('relatorio_mapa_uma',)),
         ('/nutricao/relatorio-mapa-uma', ('relatorio_mapa_uma',), ('relatorio_mapa_uma',)),
+        ('/nutricao/totalizacao-pratos-dietas', ('totalizacao_pratos_dietas',), ('totalizacao_pratos_dietas',)),
         ('/nutricao/totalizacao-dietas-refeicoes', ('totalizacao_dietas_refeicoes',), ('totalizacao_dietas_refeicoes',)),
         ('/nutricao/totalizacao-dietas', ('totalizacao_dietas_refeicoes',), ('totalizacao_dietas_refeicoes',)),
         ('/nutricao/totalizacao-substituicoes', ('totalizacao_substituicoes',), ('totalizacao_substituicoes',)),
@@ -292,6 +294,7 @@ _NUTRICAO_ENTRADA = (
     ('totalizacao_dietas_refeicoes', 'nutricao.totalizacao_dietas_refeicoes'),
     ('totalizacao_substituicoes', 'nutricao.totalizacao_substituicoes'),
     ('totalizacao_consumo', 'nutricao.totalizacao_consumo'),
+    ('totalizacao_pratos_dietas', 'nutricao.totalizacao_pratos_dietas'),
     ('cardapio_servido', 'nutricao.cardapio_servido'),
     ('relatorios', 'nutricao.relatorios'),
     ('faturamento', 'nutricao.faturamento'),
@@ -4768,6 +4771,39 @@ def totalizacao_consumo_imprimir():
         'nutricao_totalizacao_alimentos_print.html',
         r=rel,
         **active('totalizacao_consumo')
+    )
+
+
+@nutricao.route('/nutricao/totalizacao-pratos-dietas')
+def totalizacao_pratos_dietas():
+    seed_nutricao()
+    return render_template(
+        'nutricao_totalizacao_alimentos.html',
+        titulo='Totalização de pratos e dietas',
+        subtitulo='Pratos e dietas dos pacientes do mapa, uma coluna por clínica e uma página por refeição.',
+        imprimir_url='/nutricao/totalizacao-pratos-dietas/imprimir',
+        opcao_totalizar=True,
+        hora_padrao='desjejum',
+        **_filtros_alimentos_ctx(),
+        **active('totalizacao_pratos_dietas')
+    )
+
+
+@nutricao.route('/nutricao/totalizacao-pratos-dietas/imprimir')
+def totalizacao_pratos_dietas_imprimir():
+    seed_nutricao()
+    data_ref, imprimir_por, filtros, horarios = _args_totalizacao_alimentos()
+    rel = gerar_totalizacao_pratos_dietas(
+        data_ref=data_ref,
+        imprimir_por=imprimir_por,
+        filtros=filtros,
+        horarios=horarios,
+        totalizar=(request.args.get('totalizar') or 'ambos').strip(),
+    )
+    return render_template(
+        'nutricao_totalizacao_alimentos_print.html',
+        r=rel,
+        **active('totalizacao_pratos_dietas')
     )
 
 

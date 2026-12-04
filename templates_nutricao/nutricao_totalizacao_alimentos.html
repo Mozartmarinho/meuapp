@@ -25,6 +25,16 @@
           <label><input type="radio" name="imprimirPor" value="enfermaria" onchange="atualizarLista()"> Enfermaria</label>
         </div>
       </div>
+      {% if opcao_totalizar %}
+      <div class="imp-field">
+        <span class="imp-label">Totalizar</span>
+        <div class="imp-pills">
+          <label><input type="radio" name="totalizar" value="ambos" checked> Pratos e dietas</label>
+          <label><input type="radio" name="totalizar" value="pratos"> Só pratos</label>
+          <label><input type="radio" name="totalizar" value="dietas"> Só dietas</label>
+        </div>
+      </div>
+      {% endif %}
     </div>
 
     <div class="imp-field">
@@ -36,12 +46,12 @@
         </span>
       </div>
       <div class="imp-pills">
-        <label><input type="checkbox" class="hora" value="desjejum"> Desjejum</label>
-        <label><input type="checkbox" class="hora" value="colacao"> Colação</label>
-        <label><input type="checkbox" class="hora" value="almoco"> Almoço</label>
-        <label><input type="checkbox" class="hora" value="merenda" checked> Merenda</label>
-        <label><input type="checkbox" class="hora" value="jantar"> Jantar</label>
-        <label><input type="checkbox" class="hora" value="ceia"> Ceia</label>
+        <label><input type="checkbox" class="hora" value="desjejum"{% if (hora_padrao or 'merenda') == 'desjejum' %} checked{% endif %}> Desjejum</label>
+        <label><input type="checkbox" class="hora" value="colacao"{% if (hora_padrao or 'merenda') == 'colacao' %} checked{% endif %}> Colação</label>
+        <label><input type="checkbox" class="hora" value="almoco"{% if (hora_padrao or 'merenda') == 'almoco' %} checked{% endif %}> Almoço</label>
+        <label><input type="checkbox" class="hora" value="merenda"{% if (hora_padrao or 'merenda') == 'merenda' %} checked{% endif %}> Merenda</label>
+        <label><input type="checkbox" class="hora" value="jantar"{% if (hora_padrao or 'merenda') == 'jantar' %} checked{% endif %}> Jantar</label>
+        <label><input type="checkbox" class="hora" value="ceia"{% if (hora_padrao or 'merenda') == 'ceia' %} checked{% endif %}> Ceia</label>
       </div>
     </div>
   </section>
@@ -103,6 +113,8 @@ function imprimir(){
     filtros: filtros.join('|'),
     horarios: horarios.join(',')
   });
+  const totalizar = document.querySelector('input[name="totalizar"]:checked')?.value;
+  if (totalizar) qs.set('totalizar', totalizar);
   window.open(IMPRIMIR_URL + '?' + qs.toString(), '_blank');
 }
 

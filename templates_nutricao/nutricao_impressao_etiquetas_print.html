@@ -65,6 +65,8 @@
       flex-direction: column;
       justify-content: flex-start;
       container-type: inline-size;
+      /* calibração da impressora: move todo o bloco (esquerda/baixo) */
+      transform: translate({{ r.modelo.desloc_x or 0 }}mm, {{ r.modelo.desloc_y or 0 }}mm);
     }
     .label.empty { visibility: hidden; }
     .label.livre { display: block; padding: 0; }

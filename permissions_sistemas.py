@@ -71,6 +71,7 @@ SISTEMAS = {
             ('totalizacao_dietas_refeicoes', 'Totalização de dietas e refeições', 'Impressões e Relatórios'),
             ('totalizacao_substituicoes', 'Totalização de substituições', 'Impressões e Relatórios'),
             ('totalizacao_consumo', 'Totalização do consumo', 'Impressões e Relatórios'),
+            ('totalizacao_pratos_dietas', 'Totalização de pratos e dietas', 'Impressões e Relatórios'),
             ('cardapio_servido', 'Cardápio servido', 'Impressões e Relatórios'),
             ('relatorios', 'Análise de Custos', 'Financeiro'),
             ('faturamento', 'Faturamento', 'Financeiro'),
@@ -176,7 +177,8 @@ NUTRICAO_GRUPOS = {
     'impressoes': (
         'relatorio_mapa_uma', 'impressao_etiquetas', 'impressao_mapa',
         'impressao_mapa_distribuicao', 'totalizacao_dietas_refeicoes',
-        'totalizacao_substituicoes', 'totalizacao_consumo', 'cardapio_servido',
+        'totalizacao_substituicoes', 'totalizacao_consumo', 'totalizacao_pratos_dietas',
+        'cardapio_servido',
     ),
     'financeiro': (
         'relatorios', 'faturamento', 'faturamento_valores',

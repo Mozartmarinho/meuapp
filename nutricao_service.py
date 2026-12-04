@@ -8508,6 +8508,65 @@ def totalizacao_consumo_alimentos(
     return rel
 
 
+def totalizacao_pratos_dietas(
+    data_ref=None,
+    imprimir_por='clinica',
+    filtros=None,
+    horarios=None,
+    totalizar='ambos',
+):
+    """Pratos e/ou dietas dos pacientes do mapa, com uma coluna por clínica ou enfermaria.
+
+    Uma página por refeição, no formato do relatório legado
+    "Totalização de pratos e dietas". Os pratos já saem com a substituição aplicada.
+    """
+    data_ref = data_ref or date.today()
+    totalizar = totalizar if totalizar in ('pratos', 'dietas', 'ambos') else 'ambos'
+    meals = _meals_escolhidos(horarios)
+    ctx = _resolver_filtro_local(imprimir_por, filtros)
+    linhas = [l for l in _linhas_mapa_dia(data_ref) if _linha_no_filtro(l, ctx)]
+
+    blocos = []
+    for meal in meals:
+        pratos = _nova_contagem()
+        dietas = _nova_contagem()
+        pacientes = 0
+        for linha in linhas:
+            if not getattr(linha, MEAL_FLAG_FIELD[meal], False):
+                continue
+            pacientes += 1
+            coluna = _coluna_local(linha.clinica, linha.enfermaria, ctx['imprimir_por'])
+            dieta = (linha.dieta or '').strip()
+            if totalizar in ('dietas', 'ambos'):
+                _acumular_item(dietas, dieta or 'SEM DIETA', coluna, 1)
+            if totalizar in ('pratos', 'ambos'):
+                padrao = _pratos_padrao(dieta, linha.dieta_id, meal, data_ref)
+                pares = _pares_da_refeicao(linha, meal)
+                for prato in cardapio_personalizado(padrao, pares):
+                    _acumular_item(pratos, prato, coluna, 1)
+
+        tabelas = []
+        if totalizar in ('pratos', 'ambos'):
+            tabelas.append({'titulo': 'Pratos', 'rotulo': 'ITEM', **_matriz_de(pratos)})
+        if totalizar in ('dietas', 'ambos'):
+            tabelas.append({'titulo': 'Dietas', 'rotulo': 'DIETA', **_matriz_de(dietas)})
+        blocos.append({
+            'meal': meal,
+            'meal_label': MEAL_LABELS.get(meal, meal).upper(),
+            'pacientes': pacientes,
+            'tabelas': tabelas,
+        })
+
+    rel = _cabecalho_relatorio(data_ref, ctx, meals, {
+        'pratos': 'RELATÓRIO DE TOTALIZAÇÃO DE PRATOS',
+        'dietas': 'RELATÓRIO DE TOTALIZAÇÃO DE DIETAS',
+    }.get(totalizar, 'RELATÓRIO DE TOTALIZAÇÃO DE PRATOS E DIETAS'))
+    rel['modo'] = 'pratos_dietas'
+    rel['totalizar'] = totalizar
+    rel['blocos'] = blocos
+    return rel
+
+
 def _nomes_filtro_cadastro(modelo, filtros):
     filtros = [str(f).strip() for f in (filtros or []) if str(f).strip()]
     upper = {f.upper() for f in filtros}
@@ -8941,6 +9000,12 @@ def _geometria_etiqueta(base_id, extra=None):
     return geom
 
 
+# Calibração da impressora (mm): desloca o bloco inteiro de etiquetas na folha.
+# Negativo em x = para a esquerda; positivo em y = para baixo. Medido pela folha
+# impressa: o texto encostava no topo e passava da borda direita da 3ª coluna.
+DESLOC_IMPRESSAO_ETIQUETA = {'x': -2.0, 'y': 2.5}
+
+
 def _posicoes_etiquetas(geom, cols, rows):
     pitch_x = geom['label_w'] + geom['gap_x']
     pitch_y = geom['label_h'] + geom['gap_y']
@@ -8990,6 +9055,8 @@ def _pack_modelo_etiqueta(m):
     }
     packed.update(geom)
     packed['posicoes'] = _posicoes_etiquetas(geom, cols, rows)
+    packed['desloc_x'] = DESLOC_IMPRESSAO_ETIQUETA['x']
+    packed['desloc_y'] = DESLOC_IMPRESSAO_ETIQUETA['y']
     return packed
 
 

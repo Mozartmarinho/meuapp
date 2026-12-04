@@ -51,6 +51,18 @@
       max-width: 46px;
       word-break: break-word;
     }
+    /* Pratos e dietas: nome inteiro da clínica, pequeno, quebrando só entre palavras */
+    table.cols-inteiras th.col {
+      font-size: 6px;
+      line-height: 1.1;
+      max-width: 52px;
+      white-space: normal;
+      word-break: keep-all;
+      overflow-wrap: normal;
+      hyphens: none;
+      padding: 2px 2px;
+    }
+    table.cols-inteiras td.num { padding: 2px 1px; }
     td.num { text-align: center; font-variant-numeric: tabular-nums; font-size: 9px; }
     tr.geral td { font-weight: 700; background: #eee; }
     .vazio { text-align: center; padding: 10px; color: #333; }
@@ -93,12 +105,12 @@
     </div>
 
     {% for tab in bloco.tabelas %}
-      {% if r.modo == 'substituicao' %}<h3>{{ tab.titulo }}</h3>{% endif %}
+      {% if r.modo == 'substituicao' or bloco.tabelas|length > 1 %}<h3>{{ tab.titulo }}</h3>{% endif %}
       {% if tab.linhas %}
-      <table>
+      <table{% if r.modo == 'pratos_dietas' %} class="cols-inteiras"{% endif %}>
         <thead>
           <tr>
-            <th class="item">ITEM</th>
+            <th class="item">{{ tab.rotulo or 'ITEM' }}</th>
             {% for c in tab.colunas %}
             <th class="col">{{ c.label }}</th>
             {% endfor %}
@@ -131,7 +143,9 @@
 
     <div class="foot">
       <span>
-        {% if r.modo == 'substituicao' %}
+        {% if r.modo == 'pratos_dietas' %}
+        {{ bloco.pacientes }} paciente(s) na refeição
+        {% elif r.modo == 'substituicao' %}
         {{ bloco.trocas }} paciente(s) com substituição
         {% else %}
         {{ bloco.porcoes }} porção(ões) de alimento
