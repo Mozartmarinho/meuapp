@@ -344,6 +344,63 @@ class NutricaoClinicoTest(unittest.TestCase):
         self.assertEqual(direto['fonte'], 'SOPA TESTE')
         self.assertIsNone(macros_da_dieta('DIETA SEM CARDAPIO', 100, date(2026, 12, 6)))
 
+    def test_rotulo_segue_vd_de_2000_kcal(self):
+        from nutricao_clinico import montar_tabela_rotulo
+
+        tabela = montar_tabela_rotulo({
+            'kcal': 76, 'carb': 10, 'ptn': 2.6, 'gord': 2.6,
+            'sat': 1.1, 'trans': 0.3, 'fibra': 0, 'sodio': 258,
+        }, 'Porção 40 g')
+        por_nome = {linha['nome']: linha for linha in tabela['linhas']}
+        self.assertEqual(por_nome['Valor energético']['qtd'], '76 kcal = 318 kJ')
+        self.assertEqual(por_nome['Valor energético']['vd'], '4%')
+        self.assertEqual(por_nome['Carboidratos']['qtd'], '10 g')
+        self.assertEqual(por_nome['Carboidratos']['vd'], '3%')
+        self.assertEqual(por_nome['Proteínas']['qtd'], '2,6 g')
+        self.assertEqual(por_nome['Proteínas']['vd'], '3%')
+        self.assertEqual(por_nome['Gorduras totais']['vd'], '5%')
+        self.assertEqual(por_nome['Gorduras saturadas']['qtd'], '1,1 g')
+        self.assertEqual(por_nome['Gorduras saturadas']['vd'], '5%')
+        self.assertEqual(por_nome['Gorduras trans']['qtd'], '0,3 g')
+        self.assertEqual(por_nome['Gorduras trans']['vd'], '**')
+        self.assertEqual(por_nome['Fibra alimentar']['vd'], '0%')
+        self.assertEqual(por_nome['Sódio']['qtd'], '258 mg')
+        self.assertEqual(por_nome['Sódio']['vd'], '11%')
+
+    def test_tabela_da_refeicao_usa_so_o_horario(self):
+        from models_nutricao import NutAlimento, NutCardapio, NutDieta, NutTabelaNutrientes
+        from nutricao_clinico import tabela_nutricional_refeicao
+        from nutricao_service import invalidar_cache_cardapios
+
+        tabela = NutTabelaNutrientes(nome='Tabela refeicao', ativo=True)
+        db.session.add(tabela)
+        db.session.flush()
+        db.session.add(NutAlimento(
+            tabela_id=tabela.id, nome='PAO ROTULO', ativo=True,
+            cal_total=250, qtd_carboidratos=40, qtd_gordura=2, qtd_proteina=8,
+        ))
+        dieta = NutDieta(nome='DIETA SO DESJEJUM', categoria='basica', ativo=True)
+        db.session.add(dieta)
+        db.session.flush()
+        card = NutCardapio(
+            tipo='pequenas', dieta=dieta.nome, dieta_id=dieta.id,
+            dia_mes=6, hr_desjejum=True, ativo=True,
+        )
+        card.set_itens({
+            'bebida': 'PAO ROTULO',
+            'gramaturas': {'bebida': {'qtd': 40, 'un': 'g'}},
+        })
+        db.session.add(card)
+        db.session.commit()
+        invalidar_cache_cardapios()
+
+        desjejum = tabela_nutricional_refeicao('DIETA SO DESJEJUM', 'desjejum', date(2026, 12, 6))
+        self.assertFalse(desjejum['vazio'])
+        self.assertEqual(desjejum['porcao'], 'Porção 40 g')
+        self.assertEqual(desjejum['linhas'][0]['qtd'], '100 kcal = 418 kJ')
+        almoco = tabela_nutricional_refeicao('DIETA SO DESJEJUM', 'almoco', date(2026, 12, 6))
+        self.assertTrue(almoco['vazio'])
+
 
 if __name__ == '__main__':
     unittest.main()

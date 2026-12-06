@@ -1,5 +1,7 @@
 """Análise nutricional, evolução e totalização direta ligadas ao mapa."""
 import json
+import math
+import unicodedata
 from datetime import date
 
 import nutricao_calculos as calc
@@ -369,6 +371,176 @@ def macros_da_dieta(nome_dieta, volume_pct=100, data_ref=None):
         'ptn': _round(base['ptn'] * fator, 1),
         'fonte': base['fonte'],
     }
+
+
+# %VD do rótulo antigo (dieta de 2.000 kcal / 8.400 kJ). Gordura trans não tem VD.
+_VD_ROTULO = {
+    'kcal': 2000.0,
+    'carb': 300.0,
+    'ptn': 75.0,
+    'gord': 55.0,
+    'sat': 22.0,
+    'fibra': 25.0,
+    'sodio': 2400.0,
+}
+_KJ_POR_KCAL = 4.184
+
+
+def _sem_acento(texto):
+    nfkd = unicodedata.normalize('NFKD', str(texto or ''))
+    return ''.join(c for c in nfkd if not unicodedata.combining(c)).strip().lower()
+
+
+def _fmt_br_rotulo(valor, casas=1):
+    num = float(valor or 0)
+    if casas <= 0 or abs(num - round(num)) < 0.05:
+        return str(int(math.floor(num + 0.5)))
+    return f'{num:.{casas}f}'.replace('.', ',')
+
+
+def _vd_rotulo(valor, ref):
+    if ref is None:
+        return '**'
+    if not ref:
+        return '0%'
+    return str(int(math.floor(float(valor) / ref * 100 + 0.5))) + '%'
+
+
+def _tipo_nutriente_rotulo(nome):
+    chave = _sem_acento(nome)
+    if not chave:
+        return None
+    if 'trans' in chave and ('gord' in chave or 'acido' in chave or chave == 'trans'):
+        return 'trans'
+    if 'saturad' in chave:
+        return 'sat'
+    if 'fibra' in chave or 'fiber' in chave:
+        return 'fibra'
+    if chave == 'sodio' or chave.startswith('sodio') or chave == 'sodium' or chave.startswith('sodium'):
+        return 'sodio'
+    return None
+
+
+def _sodio_mg(qtd, unidade):
+    un = _sem_acento(unidade).replace('µ', 'u')
+    if un in ('ug', 'mcg'):
+        return qtd / 1000.0
+    if un in ('g', 'grama', 'gramas'):
+        return qtd * 1000.0
+    return qtd
+
+
+def montar_tabela_rotulo(totais, porcao):
+    """Linhas do rótulo: quantidade da porção e %VD de 2.000 kcal."""
+    kcal = float(totais.get('kcal') or 0)
+    kj = int(math.floor(kcal * _KJ_POR_KCAL + 0.5))
+    linhas = (
+        ('Valor energético', f"{_fmt_br_rotulo(kcal, 0)} kcal = {_fmt_br_rotulo(kj, 0)} kJ", _vd_rotulo(kcal, _VD_ROTULO['kcal'])),
+        ('Carboidratos', f"{_fmt_br_rotulo(totais.get('carb'))} g", _vd_rotulo(totais.get('carb'), _VD_ROTULO['carb'])),
+        ('Proteínas', f"{_fmt_br_rotulo(totais.get('ptn'))} g", _vd_rotulo(totais.get('ptn'), _VD_ROTULO['ptn'])),
+        ('Gorduras totais', f"{_fmt_br_rotulo(totais.get('gord'))} g", _vd_rotulo(totais.get('gord'), _VD_ROTULO['gord'])),
+        ('Gorduras saturadas', f"{_fmt_br_rotulo(totais.get('sat'))} g", _vd_rotulo(totais.get('sat'), _VD_ROTULO['sat'])),
+        ('Gorduras trans', f"{_fmt_br_rotulo(totais.get('trans'))} g", '**'),
+        ('Fibra alimentar', f"{_fmt_br_rotulo(totais.get('fibra'))} g", _vd_rotulo(totais.get('fibra'), _VD_ROTULO['fibra'])),
+        ('Sódio', f"{_fmt_br_rotulo(totais.get('sodio'), 0)} mg", _vd_rotulo(totais.get('sodio'), _VD_ROTULO['sodio'])),
+    )
+    return {
+        'porcao': porcao or 'Porção —',
+        'vazio': False,
+        'nota': '',
+        'linhas': [{'nome': nome, 'qtd': qtd, 'vd': vd} for nome, qtd, vd in linhas],
+    }
+
+
+def _porcoes_da_refeicao(nome, meal, data_ref):
+    card = _cardapio_da_refeicao(nome, meal, data_ref)
+    if card and card.itens:
+        porcoes = _porcoes_do_cardapio(card.itens, card.tipo)
+        if porcoes:
+            return porcoes
+    liquido = _cardapio_liquidas(nome, data_ref)
+    if liquido:
+        porcoes = _porcoes_do_cardapio(liquido.get_itens(), liquido.tipo)
+        if porcoes:
+            return porcoes
+    return []
+
+
+def _texto_porcao(porcoes, fallback_100=False):
+    gramas = 0.0
+    ml = 0.0
+    if fallback_100:
+        gramas = 100.0
+    for _nome, qtd, un in porcoes:
+        if qtd is None:
+            gramas += 100.0
+        elif un == 'ml':
+            ml += qtd
+        else:
+            gramas += qtd
+    partes = []
+    if gramas > 0:
+        partes.append(f'{_fmt_br_rotulo(gramas)} g')
+    if ml > 0:
+        partes.append(f'{_fmt_br_rotulo(ml)} ml')
+    if not partes:
+        return 'Porção —'
+    return 'Porção ' + ' e '.join(partes)
+
+
+def _somar_porcoes(porcoes):
+    alimentos = _alimentos_por_nome([item[0] for item in porcoes])
+    totais = {chave: 0.0 for chave in ('kcal', 'carb', 'ptn', 'gord', 'sat', 'trans', 'fibra', 'sodio')}
+    usados = 0
+    for item_nome, qtd, _un in porcoes:
+        alimento = alimentos.get(_nome_alimento(item_nome))
+        if not alimento:
+            continue
+        fator = 1.0 if qtd is None else qtd / 100.0
+        totais['kcal'] += (alimento.cal_total or 0) * fator
+        totais['carb'] += (alimento.qtd_carboidratos or 0) * fator
+        totais['gord'] += (alimento.qtd_gordura or 0) * fator
+        totais['ptn'] += (alimento.qtd_proteina or 0) * fator
+        for nut in alimento.nutrientes or []:
+            tipo = _tipo_nutriente_rotulo(nut.nutriente)
+            if not tipo:
+                continue
+            qtd_nut = float(nut.quantidade or 0) * float(nut.fator or 1) * fator
+            if tipo == 'sodio':
+                qtd_nut = _sodio_mg(qtd_nut, nut.unidade)
+            totais[tipo] += qtd_nut
+        usados += 1
+    return totais, usados
+
+
+def tabela_nutricional_refeicao(nome_dieta, meal, data_ref=None):
+    """Informação nutricional da refeição, no formato do rótulo da etiqueta."""
+    vazio = {
+        'porcao': 'Porção —',
+        'linhas': [],
+        'vazio': True,
+        'nota': 'Sem cadastro nutricional desta refeição.',
+    }
+    nome = (nome_dieta or '').strip()
+    if not nome:
+        return vazio
+    porcoes = _porcoes_da_refeicao(nome, meal, data_ref)
+    if porcoes:
+        totais, usados = _somar_porcoes(porcoes)
+        if not usados:
+            return vazio
+        return montar_tabela_rotulo(totais, _texto_porcao(porcoes))
+    alimento = (
+        NutAlimento.query
+        .filter(db.func.upper(NutAlimento.nome) == nome.upper(), NutAlimento.ativo.is_(True))
+        .first()
+    )
+    if not alimento:
+        return vazio
+    totais, usados = _somar_porcoes([(alimento.nome, 100.0, 'g')])
+    if not usados:
+        return vazio
+    return montar_tabela_rotulo(totais, _texto_porcao([], fallback_100=True))
 
 
 def _linha_mapa(mapa_id):

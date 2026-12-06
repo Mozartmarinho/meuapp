@@ -1538,6 +1538,8 @@ class NutConfigUma(db.Model):
     validades = db.Column(db.Text, default='[]')
     # Desenho da etiqueta por modelo Pimaco: campos, posição e fonte.
     layout_etiquetas = db.Column(db.Text, default='{}')
+    # Análise nutricional na etiqueta (ligar/desligar) e escala do impresso.
+    etiqueta_opcoes = db.Column(db.Text, default='{}')
     # Pontos de corte da análise nutricional (JSON sobre nutricao_calculos.PARAMETROS_PADRAO).
     analise_parametros = db.Column(db.Text)
     data_alteracao = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

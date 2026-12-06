@@ -88,6 +88,11 @@ class ConfigUmaTest(unittest.TestCase):
         self.assertIn('Método de gotejamento', html)
         self.assertIn('Validade das etiquetas', html)
         self.assertIn('Configuração da etiqueta', html)
+        self.assertIn('Análise nutricional na etiqueta', html)
+        self.assertIn('Tamanho da etiqueta', html)
+        self.assertIn('id="etiAnalise"', html)
+        self.assertIn('id="etiMenor"', html)
+        self.assertIn('id="etiMaior"', html)
         self.assertIn('Tachado duplo', html)
         self.assertIn('Pimaco 6080', html)
         self.assertIn('Contínuo (vol/15)', html)
@@ -167,6 +172,101 @@ class ConfigUmaTest(unittest.TestCase):
         self.assertIsNone(layout_etiqueta_impressao('pimaco_6180'))
         de_novo = config_uma_dict()
         self.assertEqual(de_novo['layout_etiquetas']['pimaco_6080']['campos'][0]['fonte'], 'Aptos')
+
+    def test_opcoes_etiqueta_liga_analise_e_limita_tamanho(self):
+        cfg = salvar_config_uma({
+            'etiqueta_opcoes': {'analise_nutricional': 'sim', 'escala': 999},
+        })
+        self.assertTrue(cfg['etiqueta_opcoes']['analise_nutricional'])
+        self.assertEqual(cfg['etiqueta_opcoes']['escala'], 130)
+        cfg = salvar_config_uma({
+            'etiqueta_opcoes': {'analise_nutricional': False, 'escala': 8},
+        })
+        self.assertFalse(cfg['etiqueta_opcoes']['analise_nutricional'])
+        self.assertEqual(cfg['etiqueta_opcoes']['escala'], 60)
+        self.assertEqual(config_uma_dict()['etiqueta_opcoes']['escala'], 60)
+
+    def test_impressao_mostra_rotulo_quando_ativado(self):
+        from models_nutricao import (
+            NutAlimento, NutAlimentoNutriente, NutCardapio, NutDieta,
+            NutMapaRefeicao, NutTabelaNutrientes,
+        )
+        from nutricao_service import gerar_impressao_etiquetas, invalidar_cache_cardapios
+
+        salvar_config_uma({
+            'etiqueta_opcoes': {'analise_nutricional': True, 'escala': 80},
+        })
+        tabela = NutTabelaNutrientes(nome='Tabela etiqueta', ativo=True)
+        db.session.add(tabela)
+        db.session.flush()
+        arroz = NutAlimento(
+            tabela_id=tabela.id, nome='ARROZ ROTULO', ativo=True,
+            cal_total=100, qtd_carboidratos=20, qtd_gordura=1, qtd_proteina=3,
+        )
+        db.session.add(arroz)
+        db.session.flush()
+        db.session.add(NutAlimentoNutriente(
+            alimento_id=arroz.id, nutriente='Sódio', quantidade=100, unidade='mg',
+        ))
+        db.session.add(NutAlimento(
+            tabela_id=tabela.id, nome='FEIJAO ROTULO', ativo=True,
+            cal_total=50, qtd_carboidratos=10, qtd_gordura=1, qtd_proteina=4,
+        ))
+        dieta = NutDieta(nome='BRANDA ROTULO', categoria='basica', ativo=True)
+        db.session.add(dieta)
+        db.session.flush()
+        card = NutCardapio(
+            tipo='grandes', dieta=dieta.nome, dieta_id=dieta.id,
+            dia_mes=6, hr_almoco=True, ativo=True,
+        )
+        card.set_itens({
+            'acompanhamento': 'ARROZ ROTULO',
+            'prato_base': 'FEIJAO ROTULO',
+            'gramaturas': {
+                'acompanhamento': {'qtd': 200, 'un': 'g'},
+                'prato_base': {'qtd': 50, 'un': 'g'},
+            },
+        })
+        db.session.add(card)
+        linha = NutMapaRefeicao(
+            data_refeicao=date(2026, 12, 6),
+            clinica='CTI',
+            leito='3',
+            nome='PACIENTE ROTULO',
+            dieta='BRANDA ROTULO',
+            ativo=True,
+            fl_almoco=True,
+        )
+        db.session.add(linha)
+        db.session.commit()
+        invalidar_cache_cardapios()
+
+        rel = gerar_impressao_etiquetas(
+            data_ref=date(2026, 12, 6), horario='almoco', modelo_id='pimaco_6080',
+        )
+        eti = next(item for item in rel['etiquetas'] if item['nome'] == 'PACIENTE ROTULO')
+        self.assertEqual(rel['escala'], 80)
+        self.assertEqual(rel['escala_css'], '0.80')
+        self.assertTrue(rel['analise_nutricional'])
+        self.assertEqual(eti['nutri']['porcao'], 'Porção 250 g')
+        self.assertEqual(eti['nutri']['linhas'][0]['qtd'], '225 kcal = 941 kJ')
+        sodio = next(l for l in eti['nutri']['linhas'] if l['nome'] == 'Sódio')
+        self.assertEqual(sodio['qtd'], '200 mg')
+        html = self.client.get(
+            '/nutricao/impressao-etiquetas/imprimir?data=2026-12-06&horario=almoco&modelo=pimaco_6080'
+        ).get_data(as_text=True)
+        self.assertIn('INFORMAÇÃO NUTRICIONAL', html)
+        self.assertIn('--f: 0.80', html)
+        self.assertIn('Porção 250 g', html)
+
+        salvar_config_uma({
+            'etiqueta_opcoes': {'analise_nutricional': False, 'escala': 100},
+        })
+        html_off = self.client.get(
+            '/nutricao/impressao-etiquetas/imprimir?data=2026-12-06&horario=almoco&modelo=pimaco_6080'
+        ).get_data(as_text=True)
+        self.assertNotIn('INFORMAÇÃO NUTRICIONAL', html_off)
+        self.assertNotIn('<div class="label-corpo"', html_off)
 
 
 if __name__ == '__main__':

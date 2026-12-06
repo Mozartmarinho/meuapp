@@ -147,6 +147,20 @@
       <fieldset class="cfg-box">
         <legend>Configuração da etiqueta</legend>
         <p class="cfg-ajuda">Escolha o modelo Pimaco, monte os campos com dados do mapa e do paciente e ajuste a letra. Arraste o campo dentro da etiqueta.</p>
+        <div class="cfg-eti-barra">
+          <label class="cfg-liga">
+            <input type="checkbox" id="etiAnalise">
+            Análise nutricional na etiqueta
+          </label>
+          <span id="etiAnaliseEstado" class="cfg-estado">Desativada</span>
+          <div class="cfg-tamanho">
+            <span>Tamanho da etiqueta</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="etiMenor" title="Diminuir">−</button>
+            <strong id="etiEscala">100%</strong>
+            <button type="button" class="btn btn-ghost btn-sm" id="etiMaior" title="Aumentar">+</button>
+          </div>
+        </div>
+        <p class="cfg-ajuda">Ative para imprimir a informação nutricional da refeição no rodapé. Diminua o tamanho se a tabela não couber no adesivo. OK grava a escolha.</p>
         <label class="cfg-modelo">Modelo
           <select class="form-control" id="modeloEtiqueta" data-sg-no-search></select>
         </label>
@@ -283,6 +297,20 @@
 .cfg-chip { position: absolute; cursor: grab; user-select: none; touch-action: none; }
 .cfg-chip.sel { outline: 1px solid #1b4f9c; background: rgba(27, 79, 156, 0.08); }
 .cfg-medida { text-align: center; margin-top: 0.35rem; }
+.cfg-eti-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem 1rem; margin: 0 0 0.35rem; }
+.cfg-liga { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.84rem; font-weight: 650; color: #1e293b; }
+.cfg-estado { font-size: 0.75rem; font-weight: 700; color: #64748b; }
+.cfg-estado.on { color: #166534; }
+.cfg-tamanho { display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; font-weight: 600; color: #334155; }
+.cfg-tamanho strong { min-width: 3rem; text-align: center; font-size: 0.92rem; }
+.cfg-canvas-corpo { position: absolute; left: 0; top: 0; width: calc(100% / var(--f, 1)); height: calc(100% / var(--f, 1)); transform: scale(var(--f, 1)); transform-origin: top left; }
+.cfg-nutri { position: absolute; left: 1%; right: 1%; bottom: 1%; background: #6b3a1f; color: #fff; padding: 2px 3px 1px; font-size: 8px; line-height: 1.05; pointer-events: none; }
+.cfg-nutri-top { display: flex; justify-content: space-between; gap: 4px; font-weight: 700; }
+.cfg-nutri table { width: 100%; border-collapse: collapse; background: #fff; color: #1a1a1a; font-size: 7px; margin-top: 1px; }
+.cfg-nutri th, .cfg-nutri td { border: 1px solid #6b3a1f; padding: 0 2px; }
+.cfg-nutri th { background: #6b3a1f; color: #fff; text-align: left; }
+.cfg-nutri td.qtd, .cfg-nutri td.vd, .cfg-nutri th.vd { text-align: right; white-space: nowrap; }
+.cfg-nutri-nota { margin: 1px 0 0; font-size: 6.5px; font-weight: 500; }
 .cfg-eti-acoes { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.45rem; }
 .cfg-lista { display: flex; flex-direction: column; gap: 0.25rem; max-height: 180px; overflow: auto; margin-bottom: 0.55rem; }
 .cfg-item { display: flex; align-items: center; gap: 0.25rem; }
@@ -327,6 +355,9 @@
     etiqueta: 'Configuração da etiqueta'
   };
   let layouts = {{ cfg.layout_etiquetas|tojson }};
+  let opcoesEtiqueta = {{ cfg.etiqueta_opcoes|tojson }};
+  const ESCALA_MIN = 60;
+  const ESCALA_MAX = 130;
   let modeloId = (MODELOS[0] && MODELOS[0].id) || '';
   let campos = null;
   let selecionado = '';
@@ -481,9 +512,52 @@
     document.getElementById('medidaEtiqueta').textContent = largura && altura ? (largura + ' × ' + altura + ' mm') : '';
     document.getElementById('modeloDetalhe').textContent = m.detalhe || '';
   }
+  function previaNutricional() {
+    const box = document.createElement('div');
+    box.className = 'cfg-nutri';
+    box.innerHTML =
+      '<div class="cfg-nutri-top"><strong>INFORMAÇÃO NUTRICIONAL</strong><span>Porção 40 g</span></div>' +
+      '<table><thead><tr><th colspan="2">Quantidade por porção</th><th class="vd">%VD*</th></tr></thead><tbody>' +
+      '<tr><td>Valor energético</td><td class="qtd">76 kcal = 318 kJ</td><td class="vd">4%</td></tr>' +
+      '<tr><td>Carboidratos</td><td class="qtd">10 g</td><td class="vd">3%</td></tr>' +
+      '<tr><td>Proteínas</td><td class="qtd">2,6 g</td><td class="vd">3%</td></tr>' +
+      '<tr><td>Gorduras totais</td><td class="qtd">2,6 g</td><td class="vd">5%</td></tr>' +
+      '<tr><td>Gorduras saturadas</td><td class="qtd">1,1 g</td><td class="vd">5%</td></tr>' +
+      '<tr><td>Gorduras trans</td><td class="qtd">0,3 g</td><td class="vd">**</td></tr>' +
+      '<tr><td>Fibra alimentar</td><td class="qtd">0 g</td><td class="vd">0%</td></tr>' +
+      '<tr><td>Sódio</td><td class="qtd">258 mg</td><td class="vd">11%</td></tr>' +
+      '</tbody></table>' +
+      '<p class="cfg-nutri-nota">*VD em dieta de 2.000 kcal. Na impressão entra a refeição do cardápio.</p>';
+    return box;
+  }
+  function pintarOpcoesEtiqueta() {
+    const ligado = !!opcoesEtiqueta.analise_nutricional;
+    const escala = opcoesEtiqueta.escala || 100;
+    const chk = document.getElementById('etiAnalise');
+    if (chk) chk.checked = ligado;
+    const estado = document.getElementById('etiAnaliseEstado');
+    if (estado) {
+      estado.textContent = ligado ? 'Ativada' : 'Desativada';
+      estado.classList.toggle('on', ligado);
+    }
+    const pct = document.getElementById('etiEscala');
+    if (pct) pct.textContent = escala + '%';
+    const menor = document.getElementById('etiMenor');
+    const maior = document.getElementById('etiMaior');
+    if (menor) menor.disabled = escala <= ESCALA_MIN;
+    if (maior) maior.disabled = escala >= ESCALA_MAX;
+  }
+  function ajustarEscala(delta) {
+    const atual = opcoesEtiqueta.escala || 100;
+    opcoesEtiqueta.escala = Math.max(ESCALA_MIN, Math.min(ESCALA_MAX, atual + delta));
+    renderEtiqueta();
+  }
   function renderCanvas() {
     const canvas = document.getElementById('canvasEtiqueta');
     canvas.innerHTML = '';
+    const corpo = document.createElement('div');
+    corpo.className = 'cfg-canvas-corpo';
+    corpo.style.setProperty('--f', String((opcoesEtiqueta.escala || 100) / 100));
     (campos || []).forEach(function (c) {
       const chip = document.createElement('div');
       chip.className = 'cfg-chip' + (c.id === selecionado ? ' sel' : '');
@@ -520,8 +594,10 @@
         window.addEventListener('pointermove', mover);
         window.addEventListener('pointerup', soltar);
       });
-      canvas.appendChild(chip);
+      corpo.appendChild(chip);
     });
+    if (opcoesEtiqueta.analise_nutricional) corpo.appendChild(previaNutricional());
+    canvas.appendChild(corpo);
   }
   function renderLista() {
     const lista = document.getElementById('listaCampos');
@@ -587,6 +663,7 @@
   function renderEtiqueta() {
     const sel = document.getElementById('modeloEtiqueta');
     if (sel.value !== modeloId) sel.value = modeloId;
+    pintarOpcoesEtiqueta();
     medirCanvas();
     renderCanvas();
     renderLista();
@@ -676,6 +753,12 @@
         etiquetaSuja = false;
         renderEtiqueta();
       });
+      document.getElementById('etiAnalise').addEventListener('change', function () {
+        opcoesEtiqueta.analise_nutricional = this.checked;
+        renderEtiqueta();
+      });
+      document.getElementById('etiMenor').addEventListener('click', function () { ajustarEscala(-10); });
+      document.getElementById('etiMaior').addEventListener('click', function () { ajustarEscala(10); });
       document.getElementById('btnCampoNovo').addEventListener('click', adicionarCampo);
       document.getElementById('btnCampoPadrao').addEventListener('click', function () {
         if (!window.confirm('Voltar os campos deste modelo para o padrão? Ao gravar, a impressão passa a usar este desenho.')) return;
@@ -845,7 +928,11 @@
       estoque_lve_id: valor('estoque_lve_id'),
       estoque_modulo_id: valor('estoque_modulo_id'),
       validades: validades,
-      layout_etiquetas: layouts
+      layout_etiquetas: layouts,
+      etiqueta_opcoes: {
+        analise_nutricional: !!opcoesEtiqueta.analise_nutricional,
+        escala: opcoesEtiqueta.escala || 100
+      }
     };
   }
 
@@ -874,6 +961,7 @@
   document.getElementById('btnCancelarCfg').addEventListener('click', function () {
     window.location.reload();
   });
+  pintarOpcoesEtiqueta();
 })();
 </script>
 {% endblock %}

@@ -152,6 +152,71 @@
       -webkit-box-orient: vertical;
     }
     .obs .lbl { font-size: 1em; }
+    .label-corpo {
+      --f: 1;
+      position: relative;
+      width: calc(100% / var(--f));
+      height: calc(100% / var(--f));
+      transform: scale(var(--f));
+      transform-origin: top left;
+    }
+    .label:not(.livre) .label-corpo {
+      display: flex;
+      flex-direction: column;
+    }
+    .nutri {
+      margin-top: 0.35mm;
+      background: #6b3a1f;
+      color: #fff;
+      padding: 0.25mm 0.45mm 0.2mm;
+      font-size: 4.4pt;
+      line-height: 1.02;
+      font-weight: 600;
+    }
+    .label.livre .nutri {
+      position: absolute;
+      left: 1.2%;
+      right: 1.2%;
+      bottom: 0.4%;
+      margin-top: 0;
+    }
+    .nutri-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.8mm;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+    .nutri-top strong { font-size: 1.05em; }
+    .nutri table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      color: #1a1a1a;
+      font-size: 4.2pt;
+      line-height: 1.02;
+      margin-top: 0.15mm;
+    }
+    .nutri th, .nutri td {
+      border: 0.12mm solid #6b3a1f;
+      padding: 0 0.35mm;
+      font-weight: 600;
+    }
+    .nutri thead th {
+      background: #6b3a1f;
+      color: #fff;
+      font-weight: 700;
+      text-align: left;
+    }
+    .nutri thead th:last-child,
+    .nutri td.vd { text-align: right; white-space: nowrap; }
+    .nutri td.qtd { text-align: right; white-space: nowrap; }
+    .nutri-nota {
+      margin: 0.15mm 0 0;
+      font-size: 0.82em;
+      font-weight: 500;
+      line-height: 1.05;
+    }
 
     @media screen {
       body { background: #e2e8f0; }
@@ -196,12 +261,14 @@
 
   {% set cols = r.modelo.cols %}
   {% set rows = r.modelo.rows %}
+  {% set usar_corpo = r.analise_nutricional or (r.escala or 100) != 100 %}
   {% for pagina in r.paginas %}
   <div class="sheet">
       {% for eti in pagina %}
         {% set pos = r.modelo.posicoes[loop.index0] %}
         {% if eti %}
         <div class="label{% if r.layout is not none %} livre{% endif %}" style="top: {{ pos.top }}mm; left: {{ pos.left }}mm;">
+          {% if usar_corpo %}<div class="label-corpo" style="--f: {{ r.escala_css }};">{% endif %}
           {% if r.layout is not none %}
             {% for c in r.layout %}
             <div class="eti-campo" style="{{ c.estilo_css }}">{{ c.prefixo }}{% if c.campo != 'texto' %}{{ eti[c.campo] }}{% endif %}</div>
@@ -242,6 +309,34 @@
           </div>
           {% if eti.obs %}<div class="obs"><span class="lbl">Obs:</span> {{ eti.obs }}</div>{% endif %}
           {% endif %}
+          {% if r.analise_nutricional and eti.nutri %}
+          <div class="nutri">
+            <div class="nutri-top">
+              <strong>INFORMAÇÃO NUTRICIONAL</strong>
+              {% if not eti.nutri.vazio %}<span>{{ eti.nutri.porcao }}</span>{% endif %}
+            </div>
+            {% if eti.nutri.vazio %}
+            <p class="nutri-nota">{{ eti.nutri.nota }}</p>
+            {% else %}
+            <table>
+              <thead>
+                <tr><th colspan="2">Quantidade por porção</th><th>%VD*</th></tr>
+              </thead>
+              <tbody>
+                {% for linha in eti.nutri.linhas %}
+                <tr>
+                  <td>{{ linha.nome }}</td>
+                  <td class="qtd">{{ linha.qtd }}</td>
+                  <td class="vd">{{ linha.vd }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            <p class="nutri-nota">*VD com base em dieta de 2.000 kcal ou 8.400 kJ. **VD não estabelecido.</p>
+            {% endif %}
+          </div>
+          {% endif %}
+          {% if usar_corpo %}</div>{% endif %}
         </div>
         {% else %}
         <div class="label empty" style="top: {{ pos.top }}mm; left: {{ pos.left }}mm;"></div>

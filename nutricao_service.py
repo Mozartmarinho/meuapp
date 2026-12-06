@@ -1016,6 +1016,8 @@ def _ensure_nutricao_columns(force=False):
          'ALTER TABLE nut_config_uma ADD COLUMN layout_etiquetas TEXT'),
         ('nut_config_uma', 'analise_parametros',
          'ALTER TABLE nut_config_uma ADD COLUMN analise_parametros TEXT'),
+        ('nut_config_uma', 'etiqueta_opcoes',
+         'ALTER TABLE nut_config_uma ADD COLUMN etiqueta_opcoes TEXT'),
         ('nut_avaliacoes_nutricionais', 'extras',
          'ALTER TABLE nut_avaliacoes_nutricionais ADD COLUMN extras TEXT'),
     ):
@@ -3492,6 +3494,34 @@ def layout_etiqueta_impressao(modelo_id):
     return saida
 
 
+_ESCALA_ETIQUETA_MIN = 60
+_ESCALA_ETIQUETA_MAX = 130
+
+
+def _normalizar_opcoes_etiqueta(bruto):
+    if isinstance(bruto, str):
+        try:
+            bruto = json.loads(bruto or '{}')
+        except (TypeError, ValueError):
+            bruto = {}
+    if not isinstance(bruto, dict):
+        bruto = {}
+    escala = _num_layout(bruto.get('escala'), 100, _ESCALA_ETIQUETA_MIN, _ESCALA_ETIQUETA_MAX)
+    escala = int(round(escala / 10.0) * 10)
+    escala = max(_ESCALA_ETIQUETA_MIN, min(_ESCALA_ETIQUETA_MAX, escala))
+    return {
+        'analise_nutricional': _bool_layout(bruto.get('analise_nutricional')),
+        'escala': escala,
+    }
+
+
+def opcoes_etiqueta_impressao(cliente_id=None):
+    """Ligar a análise nutricional na etiqueta e a escala do impresso (60–130%)."""
+    row = _config_uma_do_cliente(cliente_id)
+    bruto = getattr(row, 'etiqueta_opcoes', None) if row is not None else None
+    return _normalizar_opcoes_etiqueta(bruto or {})
+
+
 def _garantir_tabela_config_uma():
     try:
         NutConfigUma.__table__.create(db.engine, checkfirst=True)
@@ -3503,7 +3533,7 @@ def _garantir_tabela_config_uma():
         if 'nut_config_uma' not in set(insp.get_table_names()):
             return
         cols = {c['name'] for c in insp.get_columns('nut_config_uma')}
-        for col in ('layout_etiquetas', 'analise_parametros'):
+        for col in ('layout_etiquetas', 'analise_parametros', 'etiqueta_opcoes'):
             if col not in cols:
                 db.session.execute(text(
                     f'ALTER TABLE nut_config_uma ADD COLUMN {col} TEXT'
@@ -3580,6 +3610,9 @@ def config_uma_dict(cliente_id=None):
         'estoque_modulo_id': row.estoque_modulo_id if row else None,
         'validades': validades,
         'layout_etiquetas': _ler_layouts_etiqueta(row),
+        'etiqueta_opcoes': _normalizar_opcoes_etiqueta(
+            getattr(row, 'etiqueta_opcoes', None) if row is not None else None
+        ),
     }
 
 
@@ -3651,6 +3684,11 @@ def salvar_config_uma(payload, cliente_id=None):
     if 'layout_etiquetas' in d:
         row.layout_etiquetas = json.dumps(
             _normalizar_layouts_etiqueta(d.get('layout_etiquetas')),
+            ensure_ascii=False,
+        )
+    if 'etiqueta_opcoes' in d:
+        row.etiqueta_opcoes = json.dumps(
+            _normalizar_opcoes_etiqueta(d.get('etiqueta_opcoes')),
             ensure_ascii=False,
         )
     db.session.commit()
@@ -9288,6 +9326,18 @@ def gerar_impressao_etiquetas(
         })
         seq += 1
 
+    opcoes_eti = opcoes_etiqueta_impressao()
+    if opcoes_eti['analise_nutricional']:
+        from nutricao_clinico import tabela_nutricional_refeicao
+        nutri_cache = {}
+        for item in etiquetas:
+            chave = (item.get('dieta') or '').strip().upper()
+            if chave not in nutri_cache:
+                nutri_cache[chave] = tabela_nutricional_refeicao(
+                    item.get('dieta') or '', horario, data_ref,
+                )
+            item['nutri'] = nutri_cache[chave]
+
     # páginas com células vazias para completar grade
     por_pagina = modelo['por_pagina']
     paginas = []
@@ -9313,6 +9363,9 @@ def gerar_impressao_etiquetas(
         'incluir_enfermaria': bool(incluir_enfermaria),
         'modelo': modelo,
         'layout': layout_etiqueta_impressao(modelo.get('id')),
+        'analise_nutricional': bool(opcoes_eti['analise_nutricional']),
+        'escala': opcoes_eti['escala'],
+        'escala_css': f"{opcoes_eti['escala'] / 100:.2f}",
         'etiquetas': etiquetas,
         'paginas': paginas,
         'total': len(etiquetas),
