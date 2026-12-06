@@ -525,7 +525,7 @@
   background: var(--white);
   border-radius: var(--radius);
   width: 100%;
-  max-width: 980px;
+  max-width: 1100px;
   margin: 0.8rem auto 1.6rem;
   box-shadow: 0 12px 36px rgba(13, 43, 92, 0.25);
 }
@@ -577,6 +577,21 @@
   min-width: 0;
 }
 .campo-input-mais .form-control { flex: 1; min-width: 0; }
+.campo-grama {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex: 0 0 auto;
+}
+.campo-grama .grama-qtd,
+.campo-grama .grama-un {
+  flex: 0 0 auto;
+  padding-left: 0.3rem;
+  padding-right: 0.3rem;
+  text-align: center;
+}
+.campo-grama .grama-qtd { width: 4.3rem; }
+.campo-grama .grama-un { width: 3.5rem; }
 .campo-suggest-wrap {
   position: relative;
   flex: 1;
@@ -918,7 +933,50 @@ function escolherSugestao(campo, nome){
   }
 }
 
+function montarCamposGramatura(){
+  CAMPOS_COM_MAIS.forEach(cfg => {
+    const inp = document.getElementById(cfg.input);
+    if (!inp) return;
+    const linha = inp.closest('.campo-input-mais');
+    if (!linha || linha.querySelector('.campo-grama')) return;
+    const box = document.createElement('div');
+    box.className = 'campo-grama';
+    const qtd = document.createElement('input');
+    qtd.className = 'form-control grama-qtd';
+    qtd.type = 'number';
+    qtd.min = '0';
+    qtd.step = '1';
+    qtd.id = cfg.input + '-qtd';
+    qtd.placeholder = 'Qtd';
+    qtd.title = 'Quantidade deste item, em gramas ou mililitros';
+    qtd.setAttribute('inputmode', 'decimal');
+    qtd.setAttribute('aria-label', 'Quantidade em g ou ml');
+    const un = document.createElement('select');
+    un.className = 'form-control grama-un';
+    un.id = cfg.input + '-un';
+    un.title = 'Grama ou mililitro';
+    un.setAttribute('aria-label', 'Unidade g ou ml');
+    un.innerHTML = '<option value="g">g</option><option value="ml">ml</option>';
+    box.appendChild(qtd);
+    box.appendChild(un);
+    const btn = linha.querySelector('.btn-bolinha-mais');
+    if (btn) linha.insertBefore(box, btn);
+    else linha.appendChild(box);
+    const gravar = function(){
+      if (ignorarBlurItem) return;
+      if (cfg.tipo === 'liquidas') salvarCardapioQuieto();
+      else {
+        const numero = (IDS_ITEM[cfg.tipo] || []).indexOf(cfg.input) + 1;
+        if (numero > 0) salvarItemHorario(numero);
+      }
+    };
+    qtd.addEventListener('change', gravar);
+    un.addEventListener('change', gravar);
+  });
+}
+
 function prepararCamposSugestao(){
+  montarCamposGramatura();
   CAMPOS_COM_MAIS.forEach(cfg => {
     const inp = document.getElementById(cfg.input);
     if (!inp) return;
@@ -1261,6 +1319,9 @@ function limparPratos(){
   document.querySelectorAll('#painel-grandes input, #painel-pequenas input, #painel-liquidas input').forEach(el => {
     el.value = '';
   });
+  document.querySelectorAll('#painel-grandes .grama-un, #painel-pequenas .grama-un, #painel-liquidas .grama-un').forEach(el => {
+    el.value = 'g';
+  });
   extrasPorCampo = extrasVazios();
   renderTodosExtras();
 }
@@ -1356,11 +1417,13 @@ function preencher(c){
     setTexto('g-suco', it.suco || '');
     setTexto('g-vitamina_suco', itemGet(it, 'vitamina_suco', 'entrada_sopa', 'vitamina'));
     setTexto('g-outros', it.outros || '');
+    aplicarGramaturas(it, 'grandes');
     aplicarExtrasDoItem(it, 'grandes');
   } else if (c.tipo === 'pequenas'){
     setTexto('p-bebida', it.bebida || '');
     for (let i=1;i<=8;i++) setTexto('p-prato'+i, it['prato'+i] || '');
     setTexto('p-sobremesa', it.sobremesa || '');
+    aplicarGramaturas(it, 'pequenas');
     aplicarExtrasDoItem(it, 'pequenas');
   } else {
     setTexto('l-principal', it.principal || '');
@@ -1372,8 +1435,35 @@ function preencher(c){
     setTexto('l-conv_bebida_quant', it.conv_bebida_quant || '');
     setTexto('l-conv_gelado_coluna', it.conv_gelado_coluna || '');
     setTexto('l-conv_gelado_quant', it.conv_gelado_quant || '');
+    aplicarGramaturas(it, 'liquidas');
     aplicarExtrasDoItem(it, 'liquidas');
   }
+}
+
+function aplicarGramaturas(it, tipo){
+  const mapa = (it && it.gramaturas && typeof it.gramaturas === 'object') ? it.gramaturas : {};
+  CAMPOS_COM_MAIS.filter(c => c.tipo === tipo).forEach(cfg => {
+    const qtdEl = document.getElementById(cfg.input + '-qtd');
+    const unEl = document.getElementById(cfg.input + '-un');
+    const g = mapa[cfg.campo] || {};
+    if (qtdEl) qtdEl.value = (g.qtd === 0 || g.qtd) ? g.qtd : '';
+    if (unEl) unEl.value = g.un === 'ml' ? 'ml' : 'g';
+  });
+}
+
+function coletarGramaturas(tipo){
+  const o = {};
+  CAMPOS_COM_MAIS.filter(c => c.tipo === tipo).forEach(cfg => {
+    const qtdEl = document.getElementById(cfg.input + '-qtd');
+    const unEl = document.getElementById(cfg.input + '-un');
+    if (!qtdEl) return;
+    const bruto = String(qtdEl.value || '').trim().replace(',', '.');
+    if (bruto === '') return;
+    const qtd = Number(bruto);
+    if (!isFinite(qtd) || qtd < 0) return;
+    o[cfg.campo] = { qtd: qtd, un: (unEl && unEl.value === 'ml') ? 'ml' : 'g' };
+  });
+  return o;
 }
 
 function coletarItens(){
@@ -1393,14 +1483,16 @@ function coletarItens(){
       outros: valCampo('g-outros'),
       modo_prato: modoAtual,
     };
+    o.gramaturas = coletarGramaturas('grandes');
     return Object.assign(o, coletarExtras('grandes'));
   }
   if (tipoAtual === 'pequenas'){
     const o = { bebida: valCampo('p-bebida'), sobremesa: valCampo('p-sobremesa') };
     for (let i=1;i<=8;i++) o['prato'+i] = valCampo('p-prato'+i);
+    o.gramaturas = coletarGramaturas('pequenas');
     return Object.assign(o, coletarExtras('pequenas'));
   }
-  return Object.assign({
+  const liquido = {
     principal: valCampo('l-principal'),
     bebida: valCampo('l-bebida'),
     sobremesa: valCampo('l-sobremesa'),
@@ -1410,7 +1502,9 @@ function coletarItens(){
     conv_bebida_quant: valCampo('l-conv_bebida_quant'),
     conv_gelado_coluna: valCampo('l-conv_gelado_coluna'),
     conv_gelado_quant: valCampo('l-conv_gelado_quant'),
-  }, coletarExtras('liquidas'));
+  };
+  liquido.gramaturas = coletarGramaturas('liquidas');
+  return Object.assign(liquido, coletarExtras('liquidas'));
 }
 
 function tipoDoHorario(horario){
@@ -1556,6 +1650,29 @@ function salvarItemHorario(numero){
     if (j.cardapio && j.cardapio.dieta_id){
       setDietaLocked(j.cardapio.dieta_id, j.cardapio.dieta || dietaAtual.nome);
     }
+  });
+  filaItem = job.catch(() => {});
+}
+
+function salvarCardapioQuieto(){
+  if (ignorarBlurItem || tipoAtual !== 'liquidas') return;
+  const horario = horarioAtual;
+  const body = payloadAtual();
+  if (!body.dieta_id && !(body.dieta || '').trim()) return;
+  const job = filaItem.then(async () => {
+    const mesmoHorario = horarioAtual === horario;
+    const idEdicao = mesmoHorario ? editId : null;
+    const url = idEdicao ? `/nutricao/api/cardapios/${idEdicao}` : '/nutricao/api/cardapios';
+    const method = idEdicao ? 'PUT' : 'POST';
+    const r = await fetch(url, { method, headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    let j = {};
+    try { j = await r.json(); } catch (e) { j = {}; }
+    if (!r.ok || j.ok === false){
+      showToast((j && (j.error || j.message)) || 'Falha ao salvar a quantidade','error');
+      return;
+    }
+    if (horarioAtual !== horario) return;
+    if (j.cardapio && j.cardapio.id) editId = j.cardapio.id;
   });
   filaItem = job.catch(() => {});
 }

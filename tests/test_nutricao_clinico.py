@@ -288,6 +288,62 @@ class NutricaoClinicoTest(unittest.TestCase):
         self.assertEqual(linhas[0]['total'], 9)
         self.assertEqual(linhas[0]['clinica_id'], cli.id)
 
+    def test_macros_da_dieta_somam_gramatura_do_cardapio(self):
+        from models_nutricao import NutAlimento, NutCardapio, NutDieta, NutTabelaNutrientes
+        from nutricao_clinico import macros_da_dieta
+        from nutricao_service import invalidar_cache_cardapios
+
+        tabela = NutTabelaNutrientes(nome='Tabela gramatura', ativo=True)
+        db.session.add(tabela)
+        db.session.flush()
+        db.session.add(NutAlimento(
+            tabela_id=tabela.id, nome='ARROZ', ativo=True,
+            cal_total=100, qtd_carboidratos=20, qtd_gordura=1, qtd_proteina=3,
+        ))
+        db.session.add(NutAlimento(
+            tabela_id=tabela.id, nome='FEIJAO', ativo=True,
+            cal_total=50, qtd_carboidratos=10, qtd_gordura=1, qtd_proteina=4,
+        ))
+        db.session.add(NutAlimento(
+            tabela_id=tabela.id, nome='SOPA TESTE', ativo=True,
+            cal_total=80, qtd_carboidratos=8, qtd_gordura=2, qtd_proteina=4,
+        ))
+        dieta = NutDieta(nome='BRANDA GRAMATURA', categoria='basica', ativo=True)
+        db.session.add(dieta)
+        db.session.flush()
+        card = NutCardapio(
+            tipo='grandes', dieta=dieta.nome, dieta_id=dieta.id,
+            dia_mes=1, hr_almoco=True, ativo=True,
+        )
+        card.set_itens({
+            'acompanhamento': 'ARROZ',
+            'prato_base': 'FEIJAO',
+            'gramaturas': {
+                'acompanhamento': {'qtd': 200, 'un': 'g'},
+                'prato_base': {'qtd': 50, 'un': 'g'},
+            },
+        })
+        db.session.add(card)
+        db.session.commit()
+        invalidar_cache_cardapios()
+
+        macros = macros_da_dieta('BRANDA GRAMATURA', 100, date(2026, 12, 6))
+        self.assertEqual(macros['vet'], 225)
+        self.assertEqual(macros['hc'], 45)
+        self.assertEqual(macros['lip'], 2.5)
+        self.assertEqual(macros['ptn'], 8)
+        self.assertIn('almoço', macros['fonte'])
+        self.assertIn('cardápio de BRANDA GRAMATURA', macros['fonte'])
+
+        metade = macros_da_dieta('BRANDA GRAMATURA', 50, date(2026, 12, 6))
+        self.assertEqual(metade['vet'], 112.5)
+        self.assertEqual(metade['ptn'], 4)
+
+        direto = macros_da_dieta('SOPA TESTE', 100, date(2026, 12, 6))
+        self.assertEqual(direto['vet'], 80)
+        self.assertEqual(direto['fonte'], 'SOPA TESTE')
+        self.assertIsNone(macros_da_dieta('DIETA SEM CARDAPIO', 100, date(2026, 12, 6)))
+
 
 if __name__ == '__main__':
     unittest.main()

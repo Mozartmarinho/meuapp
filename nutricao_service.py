@@ -1660,7 +1660,7 @@ _ITENS_SKIP = {
     'entrada_tipo', 'proteico_tipo', 'proteina_tipo',
     'conv_bebida_coluna', 'conv_bebida_quant',
     'conv_gelado_coluna', 'conv_gelado_quant',
-    'modo_prato',
+    'modo_prato', 'gramaturas',
 }
 
 

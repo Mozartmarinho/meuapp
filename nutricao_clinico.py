@@ -179,25 +179,195 @@ def calcular_avaliacao(dados, macros=None, parametros=None):
     return r
 
 
-def macros_da_dieta(nome_dieta, volume_pct=100):
-    """Escala a tabela nutricional da dieta pelo volume informado na análise."""
+_REFEICOES_CARDAPIO = (
+    ('desjejum', 'desjejum'),
+    ('colacao', 'colação'),
+    ('almoco', 'almoço'),
+    ('merenda', 'merenda'),
+    ('jantar', 'jantar'),
+    ('ceia', 'ceia'),
+)
+
+
+def _nome_alimento(nome):
+    return ' '.join(str(nome or '').strip().upper().split())
+
+
+def _porcoes_do_cardapio(itens, tipo):
+    """Nome e gramatura de cada item. Sem quantidade, a porção de referência é 100."""
+    from models_nutricao import CAMPOS_ITEM_CARDAPIO
+    itens = itens or {}
+    if not isinstance(itens, dict):
+        return []
+    gramaturas = itens.get('gramaturas') if isinstance(itens.get('gramaturas'), dict) else {}
+    porcoes = []
+    for chave in CAMPOS_ITEM_CARDAPIO.get(tipo or '', ()):
+        nome = str(itens.get(chave) or '').strip()
+        if not nome:
+            continue
+        bruto = gramaturas.get(chave) if isinstance(gramaturas.get(chave), dict) else {}
+        qtd = _num(bruto.get('qtd')) if bruto else None
+        if qtd is not None and qtd < 0:
+            qtd = None
+        un = str(bruto.get('un') or 'g').strip().lower() if bruto else 'g'
+        if un not in ('g', 'ml'):
+            un = 'g'
+        porcoes.append((nome, qtd, un))
+    return porcoes
+
+
+def _alimentos_por_nome(nomes):
+    chaves = []
+    for nome in nomes:
+        chave = _nome_alimento(nome)
+        if chave and chave not in chaves:
+            chaves.append(chave)
+    if not chaves:
+        return {}
+    rows = (
+        NutAlimento.query
+        .filter(NutAlimento.ativo.is_(True))
+        .filter(db.func.upper(NutAlimento.nome).in_(chaves))
+        .all()
+    )
+    return {_nome_alimento(a.nome): a for a in rows}
+
+
+def _cardapio_liquidas(nome, data_ref):
+    from models_nutricao import NutCardapio
+    from nutricao_service import _q
+    chave = _nome_alimento(nome)
+    if not chave:
+        return None
+    rows = (
+        _q(NutCardapio)
+        .filter(NutCardapio.ativo.is_(True), NutCardapio.tipo == 'liquidas')
+        .filter(db.func.upper(db.func.trim(NutCardapio.dieta)) == chave)
+        .all()
+    )
+    if not rows:
+        return None
+    dia = data_ref.day if data_ref else None
+
+    def _com_item(row):
+        return bool(_porcoes_do_cardapio(row.get_itens(), row.tipo))
+
+    do_dia = [r for r in rows if dia and r.dia_mes == dia and _com_item(r)]
+    outros = [r for r in rows if _com_item(r)]
+    escolhidos = do_dia or outros
+    if not escolhidos:
+        return None
+    escolhidos.sort(key=lambda r: r.id or 0, reverse=True)
+    return escolhidos[0]
+
+
+def _cardapio_da_refeicao(nome, meal, data_ref):
+    """Cardápio da dieta nesta refeição. O dia do mapa vem primeiro; outro dia cobre a falta."""
+    from nutricao_service import _CardapioResolvido, _indice_cardapios_dieta, find_cardapio_for_meal
+    card = find_cardapio_for_meal(nome, meal, data_ref, exigir_dieta=True)
+    if card and _porcoes_do_cardapio(card.itens, card.tipo):
+        return card
+    entradas = []
+    for entry in _indice_cardapios_dieta(nome, None).get(meal) or []:
+        itens = entry[7] if len(entry) > 7 else None
+        if _porcoes_do_cardapio(itens, entry[5]):
+            entradas.append(entry)
+    if not entradas:
+        return None
+    dia = data_ref.day if data_ref else None
+    entradas.sort(key=lambda e: (e[1] == dia, e[2] or 0), reverse=True)
+    return _CardapioResolvido(entradas[0])
+
+
+def _macros_do_cardapio(nome, data_ref):
+    """Soma os itens do cardápio da dieta. A tabela nutricional vale por 100 g ou 100 ml."""
+    porcoes = []
+    refeicoes = []
+    for meal, rotulo in _REFEICOES_CARDAPIO:
+        card = _cardapio_da_refeicao(nome, meal, data_ref)
+        if not card or not card.itens:
+            continue
+        da_refeicao = _porcoes_do_cardapio(card.itens, card.tipo)
+        if not da_refeicao:
+            continue
+        porcoes.extend(da_refeicao)
+        refeicoes.append(rotulo)
+    liquido = _cardapio_liquidas(nome, data_ref)
+    if liquido:
+        da_liquida = _porcoes_do_cardapio(liquido.get_itens(), liquido.tipo)
+        if da_liquida:
+            porcoes.extend(da_liquida)
+            refeicoes.append('dietas líquidas')
+    if not porcoes:
+        return None
+    alimentos = _alimentos_por_nome([item[0] for item in porcoes])
+    vet = hc = lip = ptn = 0.0
+    usados = 0
+    sem_grama = False
+    faltando = []
+    for item_nome, qtd, _un in porcoes:
+        alimento = alimentos.get(_nome_alimento(item_nome))
+        if not alimento:
+            if item_nome not in faltando:
+                faltando.append(item_nome)
+            continue
+        if qtd is None:
+            sem_grama = True
+            fator = 1.0
+        else:
+            fator = qtd / 100.0
+        vet += (alimento.cal_total or 0) * fator
+        hc += (alimento.qtd_carboidratos or 0) * fator
+        lip += (alimento.qtd_gordura or 0) * fator
+        ptn += (alimento.qtd_proteina or 0) * fator
+        usados += 1
+    if not usados:
+        return None
+    fonte = 'cardápio de ' + nome
+    if refeicoes:
+        fonte += ' (' + ', '.join(refeicoes) + ')'
+    if sem_grama:
+        fonte += ', itens sem gramatura em 100 g/ml'
+    if faltando:
+        amostra = ', '.join(faltando[:4])
+        if len(faltando) > 4:
+            amostra += '...'
+        fonte += '. Sem cadastro: ' + amostra
+    return {'vet': vet, 'hc': hc, 'lip': lip, 'ptn': ptn, 'fonte': fonte}
+
+
+def macros_da_dieta(nome_dieta, volume_pct=100, data_ref=None):
+    """Escala a tabela nutricional pelo cardápio da dieta e pelo volume da análise.
+
+    Cada item entra pela gramatura (g ou ml) sobre 100. Sem cardápio vinculado,
+    continua valendo o alimento com o mesmo nome da dieta.
+    """
     nome = (nome_dieta or '').strip()
     if not nome:
         return None
-    alimento = (
-        NutAlimento.query
-        .filter(db.func.upper(NutAlimento.nome) == nome.upper(), NutAlimento.ativo.is_(True))
-        .first()
-    )
-    if not alimento:
-        return None
+    base = _macros_do_cardapio(nome, data_ref)
+    if base is None:
+        alimento = (
+            NutAlimento.query
+            .filter(db.func.upper(NutAlimento.nome) == nome.upper(), NutAlimento.ativo.is_(True))
+            .first()
+        )
+        if not alimento:
+            return None
+        base = {
+            'vet': alimento.cal_total or 0,
+            'hc': alimento.qtd_carboidratos or 0,
+            'lip': alimento.qtd_gordura or 0,
+            'ptn': alimento.qtd_proteina or 0,
+            'fonte': alimento.nome,
+        }
     fator = (_num(volume_pct) or 100.0) / 100.0
     return {
-        'vet': _round((alimento.cal_total or 0) * fator, 1),
-        'hc': _round((alimento.qtd_carboidratos or 0) * fator, 1),
-        'lip': _round((alimento.qtd_gordura or 0) * fator, 1),
-        'ptn': _round((alimento.qtd_proteina or 0) * fator, 1),
-        'fonte': alimento.nome,
+        'vet': _round(base['vet'] * fator, 1),
+        'hc': _round(base['hc'] * fator, 1),
+        'lip': _round(base['lip'] * fator, 1),
+        'ptn': _round(base['ptn'] * fator, 1),
+        'fonte': base['fonte'],
     }
 
 
@@ -360,7 +530,9 @@ def avaliacao_dict(row, contexto=None, parametros=None):
         dados['idade'] = informada
     cfg = parametros if parametros is not None else parametros_analise()
     dados['manuais'] = _manuais_salvos(extras, dados, cfg)
-    dados['macros'] = macros_da_dieta(dados.get('dieta'), dados.get('volume_pct'))
+    dados['macros'] = macros_da_dieta(
+        dados.get('dieta'), dados.get('volume_pct'), getattr(row, 'data_avaliacao', None),
+    )
     dados['calculo'] = calcular_avaliacao(dados, dados['macros'], cfg)
     return dados
 

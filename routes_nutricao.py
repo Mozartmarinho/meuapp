@@ -2752,6 +2752,41 @@ def _texto_item(bruto):
     return str(bruto or '').strip()
 
 
+def _gramaturas_limpas(bruto):
+    """Quantidade por item do cardápio, sem alterar o nome já gravado."""
+    if not isinstance(bruto, dict):
+        return {}
+    limpas = {}
+    for chave, valor in bruto.items():
+        if not isinstance(valor, dict):
+            continue
+        try:
+            qtd = float(str(valor.get('qtd')).replace(',', '.'))
+        except (TypeError, ValueError):
+            continue
+        if qtd < 0:
+            continue
+        if qtd == int(qtd):
+            qtd = int(qtd)
+        un = str(valor.get('un') or 'g').strip().lower()
+        if un not in ('g', 'ml'):
+            un = 'g'
+        limpas[str(chave)] = {'qtd': qtd, 'un': un}
+    return limpas
+
+
+def _itens_com_gramatura(bruto):
+    data = dict(bruto or {})
+    if 'gramaturas' not in data:
+        return data
+    limpas = _gramaturas_limpas(data.get('gramaturas'))
+    if limpas:
+        data['gramaturas'] = limpas
+    else:
+        data.pop('gramaturas', None)
+    return data
+
+
 def _aplicar_item_isolado(row, d, numero):
     """Grava só um item da refeição, sem apagar os outros do mesmo horário."""
     valor = _texto_item(d.get(f'item_{numero}')) or None
@@ -2771,6 +2806,13 @@ def _aplicar_item_isolado(row, d, numero):
             data[chave] = valor
         else:
             data.pop(chave, None)
+    itens_payload = d.get('itens')
+    if isinstance(itens_payload, dict) and 'gramaturas' in itens_payload:
+        limpas = _gramaturas_limpas(itens_payload.get('gramaturas'))
+        if limpas:
+            data['gramaturas'] = limpas
+        else:
+            data.pop('gramaturas', None)
     row.itens = json.dumps(data, ensure_ascii=False)
 
 
@@ -2806,7 +2848,7 @@ def _cardapio_from_payload(d, row=None):
     if somente and 1 <= somente <= 10 and (row.tipo or '') in ('pequenas', 'grandes'):
         _aplicar_item_isolado(row, d, somente)
     else:
-        row.set_itens(d.get('itens') or {})
+        row.set_itens(_itens_com_gramatura(d.get('itens') or {}))
         for i in range(1, 11):
             chave = f'item_{i}'
             if chave not in d:
@@ -5236,7 +5278,11 @@ def api_analise_calcular():
         d.setdefault('sexo', ctx.get('sexo'))
         d.setdefault('idade', ctx.get('idade'))
         d.setdefault('dieta', ctx.get('dieta'))
-    macros = macros_da_dieta(d.get('dieta') or (ctx or {}).get('dieta'), d.get('volume_pct'))
+    macros = macros_da_dieta(
+        d.get('dieta') or (ctx or {}).get('dieta'),
+        d.get('volume_pct'),
+        _data_ref,
+    )
     return jsonify({
         'ok': True,
         'calculo': calcular_avaliacao(d, macros, parametros_analise()),

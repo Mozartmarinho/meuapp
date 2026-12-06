@@ -638,6 +638,56 @@ class CardapioCadastroTest(unittest.TestCase):
         pagina = self.client.get('/nutricao/cardapios').get_data(as_text=True)
         self.assertIn('Buscar item...', pagina)
         self.assertIn("tipo: tipoItem", pagina)
+        self.assertIn('montarCamposGramatura', pagina)
+        self.assertIn('grama-qtd', pagina)
+
+    def test_gramatura_fica_no_item_sem_apagar_os_outros(self):
+        dieta = NutDieta(nome='BRANDA GRAMA', categoria='basica', ativo=True)
+        db.session.add(dieta)
+        db.session.commit()
+        base = {
+            'tipo': 'pequenas',
+            'dieta_id': dieta.id,
+            'dieta': dieta.nome,
+            'dia_mes': 6,
+            'hr_desjejum': True,
+        }
+        r1 = self.client.post('/nutricao/api/cardapios', json=dict(
+            base,
+            item_1='CHÁ',
+            itens={
+                'bebida': 'CHÁ',
+                'gramaturas': {'bebida': {'qtd': '200', 'un': 'ml'}},
+            },
+        ))
+        self.assertEqual(r1.status_code, 200, r1.get_data(as_text=True))
+        row_id = r1.get_json()['id']
+        self.assertEqual(
+            NutCardapio.query.get(row_id).get_itens()['gramaturas']['bebida'],
+            {'qtd': 200, 'un': 'ml'},
+        )
+        r2 = self.client.post('/nutricao/api/cardapios', json=dict(
+            base, somente_item=2, item_2='PÃO', item_1='',
+        ))
+        self.assertEqual(r2.get_json()['id'], row_id)
+        row = NutCardapio.query.get(row_id)
+        self.assertEqual(row.item_1, 'CHÁ')
+        self.assertEqual(row.item_2, 'PÃO')
+        self.assertEqual(row.get_itens()['gramaturas']['bebida']['qtd'], 200)
+        r3 = self.client.post('/nutricao/api/cardapios', json=dict(
+            base,
+            somente_item=2,
+            item_2='PÃO',
+            itens={'gramaturas': {
+                'bebida': {'qtd': 200, 'un': 'ml'},
+                'prato1': {'qtd': 50, 'un': 'kg'},
+            }},
+        ))
+        self.assertEqual(r3.status_code, 200, r3.get_data(as_text=True))
+        itens = NutCardapio.query.get(row_id).get_itens()
+        self.assertEqual(itens['gramaturas']['prato1'], {'qtd': 50, 'un': 'g'})
+        self.assertEqual(itens['gramaturas']['bebida']['un'], 'ml')
+        self.assertEqual(row.item_1, 'CHÁ')
 
 
 if __name__ == '__main__':

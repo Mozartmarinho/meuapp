@@ -100,7 +100,7 @@
       <div class="form-group"><label class="form-label">Lip</label><input class="form-control" id="macro_lip" readonly></div>
       <div class="form-group"><label class="form-label">Ptn</label><input class="form-control" id="macro_ptn" readonly><small class="clin-class" id="adequacao_ptn"></small></div>
     </div>
-    <p class="clin-nota" id="macroFonte">Os valores saem da tabela nutricional quando a dieta do mapa tem o mesmo nome do alimento.</p>
+    <p class="clin-nota" id="macroFonte">VET, HC, Lip e Ptn saem dos itens do cardápio desta dieta, pela gramatura em g ou ml. A tabela nutricional vale por 100 g ou 100 ml.</p>
     <table class="clin-macros" id="macroTabela" hidden>
       <thead><tr><th>Macronutriente</th><th>g</th><th>kcal</th><th>% do VET</th></tr></thead>
       <tbody id="macroCorpo"></tbody>
@@ -469,7 +469,7 @@ function pintar(calc, macros){
   } else if (fonte){
     const dieta = el('dieta').value;
     fonte.textContent = dieta
-      ? 'A dieta "' + dieta + '" não está no cadastro de alimentos/preparações, então VET e macronutrientes não são calculados. '
+      ? 'A dieta "' + dieta + '" ainda não traz VET e macronutrientes. Cadastre os itens do cardápio com o mesmo nome do alimento (e a gramatura em g ou ml). '
       : 'Este paciente não tem dieta no mapa.';
     if (dieta && LINK_CADASTRO){
       const a = document.createElement('a');
