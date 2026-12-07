@@ -8938,6 +8938,8 @@ GEOMETRIA_ETIQUETA = {
         'm_top': 0, 'm_left': 0, 'm_right': 0, 'm_bottom': 0,
         'label_w': 100.0, 'label_h': 50.0, 'gap_x': 0, 'gap_y': 0,
         'pad_t': 1.8, 'pad_x': 2.2, 'pad_b': 1.0,
+        # Etiquetadora corta a faixa esquerda do adesivo. O miolo anda para a direita.
+        'recuo_esq': 5.0,
     },
     '50x50': {
         'page': 'custom', 'page_w': 50.0, 'page_h': 50.0,

@@ -80,6 +80,7 @@ class Etiqueta6080LayoutTest(unittest.TestCase):
             self.assertEqual(larga['page_w'], 100.0)
             self.assertEqual(larga['page_h'], 50.0)
             self.assertEqual(larga['page_css'], '100mm 50mm')
+            self.assertEqual(larga['recuo_esq'], 5.0)
 
             quadrada = _resolver_modelo_etiqueta('eti_50x50')
             self.assertEqual(quadrada['label_w'], 50.0)
@@ -179,6 +180,8 @@ class Etiqueta6080LayoutTest(unittest.TestCase):
                     self.assertEqual(len(rel['layout']), 1)
                     self.assertIn('<div class="eti-campo"', html)
                     self.assertIn('position:absolute', html)
+                    self.assertIn('class="eti-miolo"', html)
+                    self.assertIn('left:5mm', html.replace(' ', ''))
                     self.assertIn('MARIA SOUZA', html)
                 else:
                     self.assertEqual(rel['layout'], [])
@@ -191,6 +194,7 @@ class Etiqueta6080LayoutTest(unittest.TestCase):
             ).get_data(as_text=True)
             self.assertIn('<div class="eti-campo"', html_padrao)
             self.assertIn('position:absolute', html_padrao)
+            self.assertNotIn('class="eti-miolo"', html_padrao)
             self.assertNotIn('class="grade"', html_padrao)
             self.assertNotIn('class="rule"', html_padrao)
             self.assertNotIn('>I=<', html_padrao)

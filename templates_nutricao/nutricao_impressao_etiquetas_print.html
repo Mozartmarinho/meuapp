@@ -70,6 +70,13 @@
     }
     .label.empty { visibility: hidden; }
     .label.livre { display: block; padding: 0; }
+    .eti-miolo {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: {{ '%g'|format(r.modelo.recuo_esq or 0) }}mm;
+    }
     .eti-campo { margin: 0; padding: 0; }
     .row {
       display: flex;
@@ -268,6 +275,7 @@
         {% set pos = r.modelo.posicoes[loop.index0] %}
         {% if eti %}
         <div class="label livre" style="top: {{ pos.top }}mm; left: {{ pos.left }}mm;">
+          {% if r.modelo.recuo_esq %}<div class="eti-miolo">{% endif %}
           {% if usar_corpo %}<div class="label-corpo" style="--f: {{ r.escala_css }};">{% endif %}
           {% for c in r.layout %}
           <div class="eti-campo" style="{{ c.estilo_css }}">{{ c.prefixo }}{% if c.campo != 'texto' %}{{ eti[c.campo] }}{% endif %}</div>
@@ -300,6 +308,7 @@
           </div>
           {% endif %}
           {% if usar_corpo %}</div>{% endif %}
+          {% if r.modelo.recuo_esq %}</div>{% endif %}
         </div>
         {% else %}
         <div class="label empty" style="top: {{ pos.top }}mm; left: {{ pos.left }}mm;"></div>
@@ -308,10 +317,5 @@
   </div>
   {% endfor %}
 
-  <script>
-    window.addEventListener('load', function(){
-      setTimeout(function(){ window.print(); }, 350);
-    });
-  </script>
 </body>
 </html>
