@@ -470,6 +470,59 @@ def nomes_clinicas_por_local(ala='', andar=''):
     return [c.nome for c in q.order_by(NutClinica.nome).all()]
 
 
+def _filtrar_linhas_ala_andar(linhas, ala='', andar=''):
+    """Mantém só as linhas cuja clínica está na ala e/ou no andar."""
+    locais = nomes_clinicas_por_local(ala, andar)
+    if locais is None:
+        return linhas
+    permitidos = {(n or '').strip().upper() for n in locais if (n or '').strip()}
+    return [
+        linha for linha in linhas
+        if (getattr(linha, 'clinica', None) or '').strip().upper() in permitidos
+    ]
+
+
+def _rotulo_com_ala_andar(base, ala='', andar=''):
+    """Acrescenta ala e andar ao texto que a impressão mostra no cabeçalho."""
+    partes = []
+    texto = (base or '').strip()
+    if texto:
+        partes.append(texto)
+    ala = _rotulo_local(ala)
+    andar = _rotulo_local(andar)
+    if ala:
+        partes.append(f'Ala {ala}')
+    if andar:
+        partes.append(f'Andar {andar}')
+    return ' · '.join(partes) if partes else (base or '')
+
+
+def _intersecao_clinicas_local(clinica_nomes, ala='', andar=''):
+    """Cruza as clínicas escolhidas com a ala e o andar.
+
+    None quando não há ala, andar nem clínica marcada (entra o hospital todo).
+    Lista vazia quando o recorte não acha nenhuma clínica.
+    """
+    locais = nomes_clinicas_por_local(ala, andar)
+    escolhidos = []
+    vistos = set()
+    for nome in clinica_nomes or []:
+        n = (nome or '').strip()
+        if not n or n.upper() in ('__TODAS__', 'TODOS'):
+            continue
+        chave = n.upper()
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        escolhidos.append(n)
+    if locais is None:
+        return escolhidos or None
+    permitidos = {(n or '').strip().upper() for n in locais if (n or '').strip()}
+    if not escolhidos:
+        return [n for n in locais if (n or '').strip()]
+    return [n for n in escolhidos if n.upper() in permitidos]
+
+
 def _setor_nutricionista_clinica(valor):
     import unicodedata
     s = ''.join(
@@ -630,7 +683,11 @@ def expand_filtros_grupo_clinica(filtros):
 
 def list_enfermarias(somente_ativas=False):
     from sqlalchemy import func
-    q = _q(NutEnfermaria)
+    from sqlalchemy.orm import selectinload
+    q = _q(NutEnfermaria).options(
+        selectinload(NutEnfermaria.clinicas).selectinload(NutClinica.alas),
+        selectinload(NutEnfermaria.clinicas).selectinload(NutClinica.andares),
+    )
     if somente_ativas:
         q = q.filter_by(ativo=True)
     rows = q.order_by(NutEnfermaria.nome).all()
@@ -643,7 +700,23 @@ def list_enfermarias(somente_ativas=False):
             .group_by(NutLeito.enfermaria_id)
             .all()
         )
-    return [e.to_dict(num_leitos=counts.get(e.id, 0)) for e in rows]
+    saida = []
+    for e in rows:
+        data = e.to_dict(num_leitos=counts.get(e.id, 0))
+        alas, andares = [], []
+        for clinica in e.clinicas or []:
+            for ala in clinica.alas or []:
+                nome = (ala.nome or '').strip()
+                if nome and nome not in alas:
+                    alas.append(nome)
+            for andar in clinica.andares or []:
+                nome = (andar.nome or '').strip()
+                if nome and nome not in andares:
+                    andares.append(nome)
+        data['alas'] = alas
+        data['andares'] = andares
+        saida.append(data)
+    return saida
 
 
 def list_leitos(enfermaria_id=None, somente_ativos=False):
@@ -6860,6 +6933,8 @@ def totalizar_mapa_uma(
     linhas_em_branco=0,
     separar_grupo=False,
     nao_imprimir_produto=False,
+    ala='',
+    andar='',
 ):
     """Monta o mapa da U.M.A. (enteral, fórmula infantil, suplementos ou LVE)."""
     from collections import defaultdict
@@ -6901,6 +6976,7 @@ def totalizar_mapa_uma(
     linhas, filtro_nome = _filtrar_linhas_mapa_uma(
         linhas, imprimir_por, filtro_id, filtro_nome, grupo_clinica_id, grupo_clinica_nome,
     )
+    linhas = _filtrar_linhas_ala_andar(linhas, ala, andar)
 
     grupo_rotulo = (grupo_clinica_nome or '').strip()
     if grupo_clinica_id and not grupo_rotulo:
@@ -7143,7 +7219,7 @@ def totalizar_mapa_uma(
         'linhas_em_branco': linhas_em_branco,
         'separar_grupo': bool(separar_grupo),
         'imprimir_por': imprimir_por,
-        'filtro_nome': filtro_nome or 'TODOS',
+        'filtro_nome': _rotulo_com_ala_andar(filtro_nome or 'TODOS', ala, andar),
         'grupo_nome': grupo_rotulo or 'TODOS',
         'horarios': colunas_horas,
         'selecionar_horarios': selecionar,
@@ -7868,6 +7944,8 @@ def totalizacao_dietas(
     horarios=None,
     metodo='mapa',
     imprimir_total_geral=True,
+    ala='',
+    andar='',
 ):
     """Totaliza dietas do mapa por nome × horários (estilo relatório legado)."""
     from collections import defaultdict
@@ -7943,6 +8021,12 @@ def totalizacao_dietas(
             linhas = [l for l in linhas if (l.clinica or '').strip().upper() in nomes]
     else:
         filtro_labels = ['TODOS']
+
+    linhas = _filtrar_linhas_ala_andar(linhas, ala, andar)
+    if nomes_clinicas_por_local(ala, andar) is not None:
+        filtro_labels = [_rotulo_com_ala_andar(
+            ', '.join(filtro_labels) if filtro_labels else 'TODOS', ala, andar,
+        )]
 
     # dieta -> contagens por horário
     totais = defaultdict(lambda: {k: 0 for k in flag_map.keys()})
@@ -8025,6 +8109,8 @@ def totalizacao_dietas_refeicoes(
     horarios=None,
     metodo='todas',
     imprimir_total_geral=True,
+    ala='',
+    andar='',
 ):
     """Dietas do mapa, acompanhantes e funcionários, com uma coluna por clínica.
 
@@ -8032,7 +8118,7 @@ def totalizacao_dietas_refeicoes(
     """
     data_ref = data_ref or date.today()
     meals = _meals_escolhidos(horarios)
-    ctx = _resolver_filtro_local(imprimir_por, filtros)
+    ctx = _anotar_ctx_local(_resolver_filtro_local(imprimir_por, filtros), ala, andar)
     linhas = [l for l in _linhas_mapa_dia(data_ref) if _linha_no_filtro(l, ctx)]
     locais = _locais_por_paciente(linhas)
     acompanhantes = _acompanhantes_do_dia(data_ref)
@@ -8059,11 +8145,8 @@ def totalizacao_dietas_refeicoes(
             clinica, enfermaria = locais.get(a.paciente_id, ('', ''))
             if not clinica and a.paciente is not None:
                 clinica = (a.paciente.clinica or '').strip()
-            if not no_mapa and not ctx['todos']:
-                if ctx['imprimir_por'] == 'enfermaria':
-                    continue
-                if (clinica or '').strip().upper() not in ctx['nomes_clinica']:
-                    continue
+            if not _extra_entra_no_filtro(clinica, ctx, no_mapa):
+                continue
             dieta, _dieta_id = _dieta_extra(a)
             qtd = max(int(a.quantidade or 1), 1)
             coluna = _coluna_local(
@@ -8073,7 +8156,7 @@ def totalizacao_dietas_refeicoes(
             fontes['acompanhantes'] += qtd
             pacientes += qtd
 
-        if ctx['todos']:
+        if ctx['todos'] and ctx.get('clinicas_local') is None:
             for f in funcionarios:
                 if not _refeicao_extra_vale(f, meal):
                     continue
@@ -8185,10 +8268,25 @@ def _resolver_filtro_local(imprimir_por, filtros):
     return ctx
 
 
+def _anotar_ctx_local(ctx, ala='', andar=''):
+    """Guarda as clínicas da ala/andar para o filtro da impressão."""
+    locais = nomes_clinicas_por_local(ala, andar)
+    if locais is None:
+        return ctx
+    ctx = dict(ctx)
+    ctx['clinicas_local'] = {(n or '').strip().upper() for n in locais if (n or '').strip()}
+    base = ', '.join(ctx.get('labels') or []) or 'TODOS'
+    ctx['labels'] = [_rotulo_com_ala_andar(base, ala, andar)]
+    return ctx
+
+
 def _linha_no_filtro(linha, ctx):
+    local = ctx.get('clinicas_local')
+    clinica = (linha.clinica or '').strip().upper()
+    if local is not None and clinica not in local:
+        return False
     if ctx['todos']:
         return True
-    clinica = (linha.clinica or '').strip().upper()
     enfermaria = (getattr(linha, 'enfermaria', None) or '').strip().upper()
     leito = (linha.leito or '').strip().upper()
     if ctx['imprimir_por'] == 'enfermaria':
@@ -8196,6 +8294,18 @@ def _linha_no_filtro(linha, ctx):
             return True
         return any(n and (n in clinica or n in enfermaria) for n in ctx['nomes_enf'])
     return clinica in ctx['nomes_clinica']
+
+
+def _extra_entra_no_filtro(clinica, ctx, no_mapa):
+    """Acompanhante segue a clínica do paciente e também a ala/andar."""
+    local = ctx.get('clinicas_local')
+    if local is not None and (clinica or '').strip().upper() not in local:
+        return False
+    if no_mapa or ctx['todos']:
+        return True
+    if ctx['imprimir_por'] == 'enfermaria':
+        return False
+    return (clinica or '').strip().upper() in ctx['nomes_clinica']
 
 
 def _coluna_local(clinica, enfermaria, imprimir_por, fallback='SEM LOCAL'):
@@ -8372,11 +8482,13 @@ def totalizacao_substituicao_alimentos(
     imprimir_por='clinica',
     filtros=None,
     horarios=None,
+    ala='',
+    andar='',
 ):
     """Conta, por clínica ou enfermaria, só o que entrou e o que saiu na substituição."""
     data_ref = data_ref or date.today()
     meals = _meals_escolhidos(horarios)
-    ctx = _resolver_filtro_local(imprimir_por, filtros)
+    ctx = _anotar_ctx_local(_resolver_filtro_local(imprimir_por, filtros), ala, andar)
     linhas = [l for l in _linhas_mapa_dia(data_ref) if _linha_no_filtro(l, ctx)]
 
     blocos = []
@@ -8434,11 +8546,13 @@ def totalizacao_consumo_alimentos(
     filtros=None,
     horarios=None,
     com_substituicao=True,
+    ala='',
+    andar='',
 ):
     """Conta cada alimento servido. Com substituição, aplica a troca do cardápio."""
     data_ref = data_ref or date.today()
     meals = _meals_escolhidos(horarios)
-    ctx = _resolver_filtro_local(imprimir_por, filtros)
+    ctx = _anotar_ctx_local(_resolver_filtro_local(imprimir_por, filtros), ala, andar)
     linhas = [l for l in _linhas_mapa_dia(data_ref) if _linha_no_filtro(l, ctx)]
     locais = _locais_por_paciente(linhas)
     acompanhantes = _acompanhantes_do_dia(data_ref)
@@ -8472,11 +8586,8 @@ def totalizacao_consumo_alimentos(
             clinica, enfermaria = locais.get(a.paciente_id, ('', ''))
             if not clinica and a.paciente is not None:
                 clinica = (a.paciente.clinica or '').strip()
-            if not no_mapa and not ctx['todos']:
-                if ctx['imprimir_por'] == 'enfermaria':
-                    continue
-                if (clinica or '').strip().upper() not in ctx['nomes_clinica']:
-                    continue
+            if not _extra_entra_no_filtro(clinica, ctx, no_mapa):
+                continue
             dieta, dieta_id = _dieta_extra(a)
             qtd = max(int(a.quantidade or 1), 1)
             pratos = _pratos_padrao(dieta, dieta_id, meal, data_ref)
@@ -8487,7 +8598,7 @@ def totalizacao_consumo_alimentos(
                 _acumular_item(bucket, prato, coluna, qtd)
                 porcoes += qtd
 
-        if ctx['todos']:
+        if ctx['todos'] and ctx.get('clinicas_local') is None:
             for f in funcionarios:
                 if not _refeicao_extra_vale(f, meal):
                     continue
@@ -8525,6 +8636,8 @@ def totalizacao_pratos_dietas(
     filtros=None,
     horarios=None,
     totalizar='ambos',
+    ala='',
+    andar='',
 ):
     """Pratos e/ou dietas dos pacientes do mapa, com uma coluna por clínica ou enfermaria.
 
@@ -8534,7 +8647,7 @@ def totalizacao_pratos_dietas(
     data_ref = data_ref or date.today()
     totalizar = totalizar if totalizar in ('pratos', 'dietas', 'ambos') else 'ambos'
     meals = _meals_escolhidos(horarios)
-    ctx = _resolver_filtro_local(imprimir_por, filtros)
+    ctx = _anotar_ctx_local(_resolver_filtro_local(imprimir_por, filtros), ala, andar)
     linhas = [l for l in _linhas_mapa_dia(data_ref) if _linha_no_filtro(l, ctx)]
 
     blocos = []
@@ -8633,11 +8746,23 @@ def impressao_cardapio_servido(
     clinicas=None,
     enfermarias=None,
     horarios=None,
+    ala='',
+    andar='',
 ):
     """Cardápio que cada paciente recebe, depois da substituição."""
     data_ref = data_ref or date.today()
     meals = _meals_escolhidos(horarios)
     todos_cli, labels_cli, nomes_cli = _nomes_filtro_cadastro(NutClinica, clinicas)
+    locais = nomes_clinicas_por_local(ala, andar)
+    if locais is not None:
+        permitidos = {(n or '').strip().upper() for n in locais if (n or '').strip()}
+        if todos_cli:
+            nomes_cli = set(permitidos)
+            labels_cli = [n for n in locais if (n or '').strip()] or ['Nenhuma']
+        else:
+            nomes_cli = {n for n in nomes_cli if n in permitidos}
+            labels_cli = [lb for lb in labels_cli if lb.strip().upper() in permitidos] or ['Nenhuma']
+        todos_cli = False
     todos_enf, labels_enf, nomes_enf = _nomes_filtro_cadastro(NutEnfermaria, enfermarias)
     linhas = _linhas_mapa_dia(data_ref)
     locais = _locais_por_paciente(linhas)
@@ -8748,7 +8873,9 @@ def impressao_cardapio_servido(
         'data': data_ref.isoformat(),
         'data_label': data_ref.strftime('%d/%m/%y'),
         'data_hora_relatorio': fmt_brasilia(now_brasilia(), '%d/%m/%y %H:%M:%S'),
-        'clinicas_label': ', '.join(labels_cli) if labels_cli else 'TODOS',
+        'clinicas_label': _rotulo_com_ala_andar(
+            ', '.join(labels_cli) if labels_cli else 'TODOS', ala, andar,
+        ),
         'enfermarias_label': ', '.join(labels_enf) if labels_enf else 'TODOS',
         'horarios': meals,
         'horarios_label': ', '.join(MEAL_LABELS.get(m, m) for m in meals),
@@ -9164,6 +9291,8 @@ def gerar_impressao_etiquetas(
     alteradas_desde=None,
     modelo_id='pimaco_6080',
     seq_inicio=1,
+    ala='',
+    andar='',
 ):
     """Gera etiquetas de dieta a partir do mapa de refeições do dia."""
     data_ref = data_ref or date.today()
@@ -9223,6 +9352,8 @@ def gerar_impressao_etiquetas(
                 if (l.enfermaria or '').strip().upper() == nome_enf
                 or (l.clinica or '').strip().upper() == nome_enf
             ]
+
+    linhas = _filtrar_linhas_ala_andar(linhas, ala, andar)
 
     if somente_alteradas and alteradas_desde:
         try:
@@ -9358,7 +9489,7 @@ def gerar_impressao_etiquetas(
         'valido_ate': hinfo['valido_ate'],
         'modo': modo,
         'imprimir_por': imprimir_por,
-        'filtro_nome': filtro_nome or 'TODOS',
+        'filtro_nome': _rotulo_com_ala_andar(filtro_nome or 'TODOS', ala, andar),
         'ordenar': ordenar,
         'incluir_enfermaria': bool(incluir_enfermaria),
         'modelo': modelo,
@@ -9426,13 +9557,21 @@ def _linhas_atendidas(rows, nutricionista_id, data_de):
     return saida
 
 
-def _grupos_mapa_com_leitos_vagos(linhas, data_de, data_ate, nome_cli='', com_vagos=True):
+def _grupos_mapa_com_leitos_vagos(
+    linhas, data_de, data_ate, nome_cli='', com_vagos=True, nomes_permitidos=None,
+):
     """Agrupa as linhas por data + clínica/enfermaria e encaixa os leitos vagos."""
     from datetime import timedelta
     from collections import OrderedDict
 
     q_cli = _q(NutClinica).filter_by(ativo=True)
-    if nome_cli:
+    if nomes_permitidos is not None:
+        allow = [(n or '').strip() for n in nomes_permitidos if (n or '').strip()]
+        if allow:
+            q_cli = q_cli.filter(db.func.upper(NutClinica.nome).in_([n.upper() for n in allow]))
+        else:
+            q_cli = q_cli.filter(NutClinica.id == -1)
+    elif nome_cli:
         q_cli = q_cli.filter(db.func.upper(NutClinica.nome) == nome_cli.upper())
     cadastro = []  # (clínica, enfermaria, [rótulos de leito])
     for cli in (q_cli.order_by(NutClinica.nome).all() if com_vagos else []):
@@ -9491,7 +9630,10 @@ def _grupos_mapa_com_leitos_vagos(linhas, data_de, data_ate, nome_cli='', com_va
     return sorted(grupos.values(), key=lambda g: (g['data'], g['setor'].upper()))
 
 
-def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None, nutricionista_id=None):
+def gerar_impressao_mapa(
+    data_de=None, data_ate=None, clinica_nome=None, nutricionista_id=None,
+    ala='', andar='',
+):
     """Relatório do mapa de produção: linhas do período com totais de dietas e refeições.
 
     nutricionista_id restringe às clínicas sob responsabilidade dele. Além das
@@ -9518,15 +9660,27 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None, nutrici
         from models import Usuario
         u = db.session.get(Usuario, int(nutricionista_id))
         nutricionista_nome = (u.nome if u else '') or ''
-    if nome_cli:
-        q = q.filter(db.func.upper(NutMapaRefeicao.clinica) == nome_cli.upper())
-    rows = q.order_by(
-        NutMapaRefeicao.data_refeicao,
-        NutMapaRefeicao.clinica,
-        NutMapaRefeicao.enfermaria,
-        NutMapaRefeicao.leito,
-        NutMapaRefeicao.nome,
-    ).all()
+    locais = nomes_clinicas_por_local(ala, andar)
+    permitidas = None
+    if locais is not None:
+        permitidas = {(n or '').strip().upper() for n in locais if (n or '').strip()}
+    clinica_fora = bool(
+        nome_cli and permitidas is not None and nome_cli.upper() not in permitidas
+    )
+    if clinica_fora or (permitidas is not None and not permitidas):
+        rows = []
+    else:
+        if nome_cli:
+            q = q.filter(db.func.upper(NutMapaRefeicao.clinica) == nome_cli.upper())
+        elif permitidas is not None:
+            q = q.filter(db.func.upper(NutMapaRefeicao.clinica).in_(list(permitidas)))
+        rows = q.order_by(
+            NutMapaRefeicao.data_refeicao,
+            NutMapaRefeicao.clinica,
+            NutMapaRefeicao.enfermaria,
+            NutMapaRefeicao.leito,
+            NutMapaRefeicao.nome,
+        ).all()
 
     linhas = []
     totais_refeicao = {
@@ -9582,10 +9736,25 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None, nutrici
             'vago': False,
         })
 
+    if permitidas is None:
+        nomes_grupos = None
+    elif nome_cli and nome_cli.upper() in permitidas:
+        nomes_grupos = [nome_cli]
+    elif nome_cli:
+        nomes_grupos = []
+    else:
+        nomes_grupos = [n for n in (locais or []) if (n or '').strip()]
+    if nomes_grupos is None:
+        base_label = nome_cli or 'Todas'
+    elif nome_cli:
+        base_label = nome_cli
+    else:
+        base_label = ', '.join(nomes_grupos) if nomes_grupos else 'Nenhuma'
     grupos = _grupos_mapa_com_leitos_vagos(
         linhas, data_de, data_ate,
-        nome_cli=nome_cli,
+        nome_cli='' if nomes_grupos is not None else nome_cli,
         com_vagos=not nutricionista_id,
+        nomes_permitidos=nomes_grupos,
     )
 
     soma_dietas = [
@@ -9599,7 +9768,7 @@ def gerar_impressao_mapa(data_de=None, data_ate=None, clinica_nome=None, nutrici
         'data_ate_label': _fmt_data_br(data_ate),
         'periodo_unico': data_de == data_ate,
         'clinica': nome_cli,
-        'clinica_label': nome_cli or 'Todas',
+        'clinica_label': _rotulo_com_ala_andar(base_label, ala, andar),
         'nutricionista_id': int(nutricionista_id) if nutricionista_id else None,
         'nutricionista': nutricionista_nome,
         'empresa': EMPRESA_RELATORIOS,
@@ -9618,6 +9787,8 @@ def gerar_impressao_mapa_distribuicao(
     data_ate=None,
     clinica_nomes=None,
     tipo_refeicao='almoco',
+    ala='',
+    andar='',
 ):
     """Lista de distribuição: pacientes da refeição, agrupados por clínica."""
     data_de = data_de or date.today()
@@ -9629,13 +9800,9 @@ def gerar_impressao_mapa_distribuicao(
     flag = MEAL_FLAG_FIELD.get(meal) or 'fl_almoco'
     meal_label = MEAL_LABELS.get(meal, meal).upper()
 
-    nomes_cli = []
     if isinstance(clinica_nomes, str):
         clinica_nomes = [clinica_nomes]
-    for nome in clinica_nomes or []:
-        n = (nome or '').strip()
-        if n and n != '__todas__':
-            nomes_cli.append(n)
+    restricao = _intersecao_clinicas_local(clinica_nomes, ala, andar)
 
     q = apply_cliente_filter(
         NutMapaRefeicao.query.filter(
@@ -9645,9 +9812,21 @@ def gerar_impressao_mapa_distribuicao(
         ),
         NutMapaRefeicao,
     )
-    if nomes_cli:
-        nomes_up = [n.upper() for n in nomes_cli]
-        q = q.filter(db.func.upper(NutMapaRefeicao.clinica).in_(nomes_up))
+    if restricao is not None:
+        if not restricao:
+            q = q.filter(NutMapaRefeicao.id == -1)
+        else:
+            q = q.filter(db.func.upper(NutMapaRefeicao.clinica).in_(
+                [n.upper() for n in restricao]
+            ))
+    if restricao is None:
+        nomes_cli = []
+        clinica_label = 'Todas'
+    else:
+        nomes_cli = restricao
+        clinica_label = _rotulo_com_ala_andar(
+            ', '.join(nomes_cli) if nomes_cli else 'Nenhuma', ala, andar,
+        )
     rows = q.order_by(
         NutMapaRefeicao.data_refeicao,
         NutMapaRefeicao.clinica,
@@ -9692,7 +9871,7 @@ def gerar_impressao_mapa_distribuicao(
         'data_ate_label': _fmt_data_br(data_ate),
         'periodo_unico': data_de == data_ate,
         'clinicas': nomes_cli,
-        'clinica_label': ', '.join(nomes_cli) if nomes_cli else 'Todas',
+        'clinica_label': clinica_label,
         'tipo': meal,
         'tipo_label': meal_label,
         'data_hora_relatorio': fmt_brasilia(now_brasilia(), '%d/%m/%Y %H:%M'),
@@ -9713,6 +9892,8 @@ def gerar_impressao_distribuicao_leitos(
     clinica_nomes=None,
     tipo_refeicao='desjejum',
     modelo='copeira',
+    ala='',
+    andar='',
 ):
     """Distribuição leito a leito (copeira e produção).
 
@@ -9727,17 +9908,19 @@ def gerar_impressao_distribuicao_leitos(
     flag = MEAL_FLAG_FIELD.get(meal) or 'fl_desjejum'
     meal_label = MEAL_LABELS.get(meal, meal)
 
-    nomes_cli = []
     if isinstance(clinica_nomes, str):
         clinica_nomes = [clinica_nomes]
-    for nome in clinica_nomes or []:
-        n = (nome or '').strip()
-        if n and n != '__todas__':
-            nomes_cli.append(n)
-
-    grade = montar_grade_leitos_mapa(
-        data_ref, clinica_nomes=nomes_cli if nomes_cli else None,
-    )
+    restricao = _intersecao_clinicas_local(clinica_nomes, ala, andar)
+    if restricao is None:
+        nomes_cli = []
+        clinica_label = 'Todas'
+        grade = montar_grade_leitos_mapa(data_ref, clinica_nomes=None)
+    else:
+        nomes_cli = restricao
+        clinica_label = _rotulo_com_ala_andar(
+            ', '.join(nomes_cli) if nomes_cli else 'Nenhuma', ala, andar,
+        )
+        grade = montar_grade_leitos_mapa(data_ref, clinica_nomes=nomes_cli)
 
     grupos = []
     atual = None
@@ -9780,7 +9963,7 @@ def gerar_impressao_distribuicao_leitos(
         'data': data_ref.isoformat(),
         'data_label': _fmt_data_br(data_ref),
         'clinicas': nomes_cli,
-        'clinica_label': ', '.join(nomes_cli) if nomes_cli else 'Todas',
+        'clinica_label': clinica_label,
         'tipo': meal,
         'tipo_label': meal_label,
         'emitido_em': fmt_brasilia(now_brasilia(), '%d/%m/%y %H:%M:%S'),

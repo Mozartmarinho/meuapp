@@ -49,11 +49,14 @@
       <h2>Clínicas</h2>
       <span>Marque quantas quiser</span>
     </header>
+    <div class="imp-grid" style="margin-bottom:0.85rem">
+      {% include "nutricao_filtro_ala_andar.html" %}
+    </div>
     <input class="form-control imp-busca" type="search" placeholder="Buscar clínica" data-chips="boxClinicas">
     <div class="imp-chips" id="boxClinicas">
       <label class="imp-chip-todos"><input type="checkbox" value="" data-todos checked> Todas</label>
       {% for c in clinicas or [] %}
-      <label><input type="checkbox" value="{{ c.nome }}"> {{ c.nome }}</label>
+      <label data-alas="{{ (c.alas or [])|join('|')|e }}" data-andares="{{ (c.andares or [])|join('|')|e }}"><input type="checkbox" value="{{ c.nome }}"> {{ c.nome }}</label>
       {% endfor %}
     </div>
   </section>
@@ -113,6 +116,7 @@ function imprimirDistribuicao(){
   impChipsValores(document.getElementById('boxClinicas')).forEach(v => {
     if (v) qs.append('clinica', v);
   });
+  if (typeof impAnexarLocal === 'function') impAnexarLocal(qs);
   window.open('{{ url_for("nutricao.impressao_mapa_distribuicao_imprimir") }}?' + qs.toString(), '_blank');
 }
 </script>

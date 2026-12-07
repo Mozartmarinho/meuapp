@@ -16,9 +16,13 @@ from models_nutricao import (  # noqa: E402
 )
 from nutricao_service import (  # noqa: E402
     definir_locais_clinica,
+    gerar_impressao_etiquetas,
+    gerar_impressao_mapa,
     listar_linhas_mapa_uma,
     montar_grade_leitos_mapa,
     nomes_clinicas_por_local,
+    totalizacao_dietas_refeicoes,
+    totalizar_mapa_uma,
 )
 
 
@@ -166,6 +170,72 @@ class ClinicaAlaAndarTest(unittest.TestCase):
         db.session.refresh(row)
         self.assertEqual([a.nome for a in row.alas], ['C'])
         self.assertEqual(list(row.andares), [])
+
+    def test_impressoes_filtram_por_ala_e_andar(self):
+        self._clinica_com_leitos('CLINICA MEDICA', 'A', '2')
+        self._clinica_com_leitos('PEDIATRIA', 'B', '3')
+        hoje = date.today()
+        db.session.add_all([
+            NutMapaRefeicao(
+                data_refeicao=hoje, nome='NO ANDAR 2', clinica='CLINICA MEDICA',
+                enfermaria='Enf CLINICA MEDICA', leito='01', dieta='BRANDA',
+                suplementos='ENSURE', fl_desjejum=True, fl_almoco=True, ativo=True,
+            ),
+            NutMapaRefeicao(
+                data_refeicao=hoje, nome='NA ALA B', clinica='PEDIATRIA',
+                enfermaria='Enf PEDIATRIA', leito='01', dieta='BRANDA',
+                suplementos='ENSURE', fl_desjejum=True, fl_almoco=True, ativo=True,
+            ),
+        ])
+        db.session.commit()
+
+        paginas = [
+            '/nutricao/relatorio-mapa-uma',
+            '/nutricao/impressao-etiquetas',
+            '/nutricao/impressao-mapa',
+            '/nutricao/impressao-mapa-distribuicao',
+            '/nutricao/totalizacao-dietas-refeicoes',
+            '/nutricao/totalizacao-substituicoes',
+            '/nutricao/totalizacao-consumo',
+            '/nutricao/totalizacao-pratos-dietas',
+            '/nutricao/cardapio-servido',
+        ]
+        for url in paginas:
+            html = self.client.get(url).get_data(as_text=True)
+            self.assertIn('id="fAla"', html, url)
+            self.assertIn('id="fAndar"', html, url)
+            self.assertIn('>A<', html, url)
+            self.assertIn('>2<', html, url)
+
+        uma = totalizar_mapa_uma(hoje, categoria='suplementos', ala='A', andar='2')
+        nomes_uma = [ln['nome'] for g in uma['grupos'] for ln in g['linhas']]
+        self.assertEqual(nomes_uma, ['NO ANDAR 2'])
+        self.assertIn('Ala A', uma['filtro_nome'])
+        self.assertIn('Andar 2', uma['filtro_nome'])
+
+        etiquetas = gerar_impressao_etiquetas(hoje, horario='desjejum', ala='B')
+        self.assertEqual([e['nome'] for e in etiquetas['etiquetas']], ['NA ALA B'])
+
+        mapa = gerar_impressao_mapa(hoje, hoje, ala='A')
+        self.assertEqual([l['nome'] for l in mapa['linhas']], ['NO ANDAR 2'])
+        self.assertIn('Ala A', mapa['clinica_label'])
+
+        tot = totalizacao_dietas_refeicoes(hoje, horarios=['almoco'], andar='3')
+        colunas = [
+            c['label']
+            for bloco in tot['blocos']
+            for tabela in bloco['tabelas']
+            for c in tabela['colunas']
+        ]
+        self.assertEqual(colunas, ['PEDIATRIA'])
+        self.assertIn('Andar 3', tot['filtros_label'])
+
+        vazio = self.client.get(
+            f'/nutricao/impressao-etiquetas/imprimir?data={hoje.isoformat()}&horario=desjejum&ala=Z'
+        )
+        self.assertEqual(vazio.status_code, 200)
+        self.assertNotIn('NO ANDAR 2', vazio.get_data(as_text=True))
+        self.assertNotIn('NA ALA B', vazio.get_data(as_text=True))
 
 
 if __name__ == '__main__':

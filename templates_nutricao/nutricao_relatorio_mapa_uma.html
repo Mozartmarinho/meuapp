@@ -33,6 +33,7 @@
         <label class="imp-label" for="fGrupo">Grupo de clínica</label>
         <select class="form-control" id="fGrupo"></select>
       </div>
+      {% include "nutricao_filtro_ala_andar.html" %}
       <div class="imp-field">
         <span class="imp-label">Imprimir por</span>
         <div class="imp-pills">
@@ -163,14 +164,17 @@ function atualizarFiltro(){
   const por = document.querySelector('input[name="imprimirPor"]:checked')?.value || 'clinica';
   const lbl = document.getElementById('lblFiltro');
   const sel = document.getElementById('fFiltro');
+  const itens = (typeof impFiltrarCadastro === 'function')
+    ? impFiltrarCadastro(por === 'enfermaria' ? ENFERMARIAS : CLINICAS)
+    : (por === 'enfermaria' ? ENFERMARIAS : CLINICAS);
   if (por === 'enfermaria'){
     lbl.textContent = 'Enfermaria';
-    sel.innerHTML = '<option value="">Todas</option>' + ENFERMARIAS.map(e =>
+    sel.innerHTML = '<option value="">Todas</option>' + itens.map(e =>
       `<option value="${e.id}" data-nome="${esc(e.nome)}">${esc(e.nome)}</option>`
     ).join('');
   } else {
     lbl.textContent = 'Clínica';
-    sel.innerHTML = '<option value="">Todas</option>' + CLINICAS.map(c =>
+    sel.innerHTML = '<option value="">Todas</option>' + itens.map(c =>
       `<option value="${c.id}" data-nome="${esc(c.nome)}">${esc(c.nome)}</option>`
     ).join('');
   }
@@ -246,10 +250,12 @@ function imprimir(){
   });
   if (p.filtro_id) qs.set('filtro_id', p.filtro_id);
   if (p.grupo_id) qs.set('grupo_id', p.grupo_id);
+  if (typeof impAnexarLocal === 'function') impAnexarLocal(qs);
   window.open('/nutricao/relatorio-mapa-uma/imprimir?' + qs.toString(), '_blank');
 }
 
 preencherGrupos();
+window.impRecarregarLocais = atualizarFiltro;
 atualizarFiltro();
 toggleHoras();
 toggleAmostra();

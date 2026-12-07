@@ -47,11 +47,14 @@
       <h2>Clínica</h2>
       <span>Uma clínica ou todas</span>
     </header>
+    <div class="imp-grid" style="margin-bottom:0.85rem">
+      {% include "nutricao_filtro_ala_andar.html" %}
+    </div>
     <input class="form-control imp-busca" type="search" placeholder="Buscar clínica" data-chips="boxClinica">
     <div class="imp-chips" id="boxClinica">
-      <label><input type="radio" name="clinica" value="" checked> Todas</label>
+      <label class="imp-chip-todos"><input type="radio" name="clinica" value="" data-todos checked> Todas</label>
       {% for c in clinicas or [] %}
-      <label><input type="radio" name="clinica" value="{{ c.nome }}"> {{ c.nome }}</label>
+      <label data-alas="{{ (c.alas or [])|join('|')|e }}" data-andares="{{ (c.andares or [])|join('|')|e }}"><input type="radio" name="clinica" value="{{ c.nome }}"> {{ c.nome }}</label>
       {% endfor %}
     </div>
   </section>
@@ -91,6 +94,7 @@ function imprimirMapa(){
   if (clinica) qs.set('clinica', clinica);
   const nutri = nutriAtual();
   if (nutri) qs.set('nutricionista', nutri);
+  if (typeof impAnexarLocal === 'function') impAnexarLocal(qs);
   window.open('{{ url_for("nutricao.impressao_mapa_imprimir") }}?' + qs.toString(), '_blank');
 }
 </script>

@@ -18,6 +18,7 @@
         <label class="imp-label" for="fData">Data</label>
         <input class="form-control" type="date" id="fData" value="{{ data_padrao }}">
       </div>
+      {% include "nutricao_filtro_ala_andar.html" %}
       <div class="imp-field">
         <span class="imp-label">Imprimir por</span>
         <div class="imp-pills">
@@ -100,12 +101,13 @@ function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;
 function atualizarLista(){
   const por = document.querySelector('input[name="imprimirPor"]:checked')?.value || 'clinica';
   const box = document.getElementById('boxFiltro');
-  const itens = por === 'enfermaria' ? ENFERMARIAS : CLINICAS;
+  const base = por === 'enfermaria' ? ENFERMARIAS : CLINICAS;
+  const itens = (typeof impFiltrarCadastro === 'function') ? impFiltrarCadastro(base) : base;
   const busca = document.querySelector('.imp-busca[data-chips="boxFiltro"]');
   if (busca) busca.value = '';
   document.getElementById('lblFiltro').textContent = por === 'enfermaria' ? 'Enfermarias' : 'Clínicas';
   box.innerHTML = '<label class="imp-chip-todos"><input type="checkbox" value="TODOS" data-todos checked> Todos</label>' +
-    itens.map(i => `<label><input type="checkbox" value="${i.id}"> ${esc(i.nome)}</label>`).join('');
+    itens.map(i => `<label data-alas="${esc((i.alas || []).join('|'))}" data-andares="${esc((i.andares || []).join('|'))}"><input type="checkbox" value="${i.id}"> ${esc(i.nome)}</label>`).join('');
   impChipsBind(box);
 }
 
@@ -132,9 +134,11 @@ function imprimir(){
   if (totalizar) qs.set('totalizar', totalizar);
   const semSub = document.getElementById('fSemSubstituicao');
   if (semSub && semSub.checked) qs.set('sem_substituicao', '1');
+  if (typeof impAnexarLocal === 'function') impAnexarLocal(qs);
   window.open(IMPRIMIR_URL + '?' + qs.toString(), '_blank');
 }
 
+window.impRecarregarLocais = atualizarLista;
 atualizarLista();
 </script>
 {% endblock %}

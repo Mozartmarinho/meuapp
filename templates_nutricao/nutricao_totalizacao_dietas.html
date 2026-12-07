@@ -1,5 +1,6 @@
 {% extends "base_nutricao.html" %}
 {% block content %}
+{% include "nutricao_impressao_estilo.html" %}
 <div class="tot-cadastro">
 <div class="page-header">
   <h1>Totalização de Dietas</h1>
@@ -24,6 +25,10 @@
       <label><input type="radio" name="imprimirPor" value="clinica" checked onchange="atualizarLista()"> Clínica</label>
       <label><input type="radio" name="imprimirPor" value="enfermaria" onchange="atualizarLista()"> Enfermaria</label>
     </fieldset>
+  </div>
+
+  <div class="tot-grid">
+    {% include "nutricao_filtro_ala_andar.html" %}
   </div>
 
   <div class="form-group">
@@ -140,14 +145,16 @@ function atualizarLista(){
   const por = document.querySelector('input[name="imprimirPor"]:checked')?.value || 'clinica';
   const lbl = document.getElementById('lblFiltro');
   const sel = document.getElementById('fFiltro');
+  const base = por === 'enfermaria' ? ENFERMARIAS : CLINICAS;
+  const itens = (typeof impFiltrarCadastro === 'function') ? impFiltrarCadastro(base) : base;
   if (por === 'enfermaria'){
     lbl.textContent = 'Enfermaria:';
     sel.innerHTML = '<option value="TODOS" selected>TODOS</option>' +
-      ENFERMARIAS.map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join('');
+      itens.map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join('');
   } else {
     lbl.textContent = 'Clínica:';
     sel.innerHTML = '<option value="TODOS" selected>TODOS</option>' +
-      CLINICAS.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join('');
+      itens.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join('');
   }
 }
 
@@ -172,9 +179,11 @@ function imprimir(){
     metodo,
     imprimir_total_geral: document.getElementById('fTotalGeral').checked ? '1' : '0'
   });
+  if (typeof impAnexarLocal === 'function') impAnexarLocal(qs);
   window.open('/nutricao/totalizacao-dietas/imprimir?' + qs.toString(), '_blank');
 }
 
+window.impRecarregarLocais = atualizarLista;
 atualizarLista();
 </script>
 {% endblock %}

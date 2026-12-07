@@ -18,6 +18,7 @@
         <label class="imp-label" for="fData">Data</label>
         <input class="form-control" type="date" id="fData" value="{{ data_padrao }}">
       </div>
+      {% include "nutricao_filtro_ala_andar.html" %}
     </div>
 
     <div class="imp-field">
@@ -75,8 +76,17 @@ function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;
 
 function encher(box, itens){
   box.innerHTML = '<label class="imp-chip-todos"><input type="checkbox" value="TODOS" data-todos checked> Todos</label>' +
-    itens.map(i => `<label><input type="checkbox" value="${esc(i.id)}"> ${esc(i.nome)}</label>`).join('');
+    itens.map(i => `<label data-alas="${esc((i.alas || []).join('|'))}" data-andares="${esc((i.andares || []).join('|'))}"><input type="checkbox" value="${esc(i.id)}"> ${esc(i.nome)}</label>`).join('');
   impChipsBind(box);
+}
+
+function visiveis(itens){
+  return (typeof impFiltrarCadastro === 'function') ? impFiltrarCadastro(itens) : itens;
+}
+
+function recarregarLocais(){
+  encher(document.getElementById('boxClinica'), visiveis(CLINICAS));
+  encher(document.getElementById('boxEnfermaria'), visiveis(ENFERMARIAS));
 }
 
 function marcarHoras(on){
@@ -99,10 +109,11 @@ function imprimir(){
     enfermarias: enfermarias.join('|'),
     horarios: horarios.join(',')
   });
+  if (typeof impAnexarLocal === 'function') impAnexarLocal(qs);
   window.open('/nutricao/cardapio-servido/imprimir?' + qs.toString(), '_blank');
 }
 
-encher(document.getElementById('boxClinica'), CLINICAS);
-encher(document.getElementById('boxEnfermaria'), ENFERMARIAS);
+window.impRecarregarLocais = recarregarLocais;
+recarregarLocais();
 </script>
 {% endblock %}

@@ -1,0 +1,18 @@
+<div class="imp-field">
+  <label class="imp-label" for="fAla">Ala</label>
+  <select class="form-control" id="fAla" autocomplete="off" onchange="impAoMudarLocal()">
+    <option value="">Todas</option>
+    {% for a in alas or [] %}
+    <option value="{{ a.nome }}">{{ a.nome }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div class="imp-field">
+  <label class="imp-label" for="fAndar">Andar</label>
+  <select class="form-control" id="fAndar" autocomplete="off" onchange="impAoMudarLocal()">
+    <option value="">Todos</option>
+    {% for a in andares or [] %}
+    <option value="{{ a.nome }}">{{ a.nome }}</option>
+    {% endfor %}
+  </select>
+</div>

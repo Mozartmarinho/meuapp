@@ -1873,6 +1873,21 @@ def _filtro_nome_imprimir(imprimir_por, filtro_id, filtro_nome):
     return filtro_nome
 
 
+def _ctx_impressao_local():
+    return {
+        'alas': list_alas(),
+        'andares': list_andares(),
+    }
+
+
+def _args_ala_andar(src=None):
+    src = request.args if src is None else src
+    return (
+        (src.get('ala') or '').strip(),
+        (src.get('andar') or '').strip(),
+    )
+
+
 # ---- CLINICAS (página) ----
 @nutricao.route('/nutricao/clinicas')
 def clinicas():
@@ -4180,6 +4195,7 @@ def impressao_etiquetas():
         enfermarias=list_enfermarias(somente_ativas=True),
         modelos=modelos,
         data_padrao=date.today().isoformat(),
+        **_ctx_impressao_local(),
         **active('impressao_etiquetas')
     )
 
@@ -4203,6 +4219,7 @@ def impressao_etiquetas_imprimir():
     alteradas_desde = (request.args.get('alteradas_desde') or '').strip() or None
     modelo_id = (request.args.get('modelo') or 'pimaco_6080').strip()
     seq_inicio = request.args.get('seq_inicio', type=int) or 1
+    ala, andar = _args_ala_andar()
 
     rel = gerar_impressao_etiquetas(
         data_ref=data_ref,
@@ -4217,6 +4234,8 @@ def impressao_etiquetas_imprimir():
         alteradas_desde=alteradas_desde,
         modelo_id=modelo_id,
         seq_inicio=seq_inicio,
+        ala=ala,
+        andar=andar,
     )
     return render_template(
         'nutricao_impressao_etiquetas_print.html',
@@ -4233,6 +4252,7 @@ def impressao_mapa():
         clinicas=_list_clinicas_db(somente_ativas=True),
         nutricionistas=list_nutricionistas(),
         data_padrao=date.today().isoformat(),
+        **_ctx_impressao_local(),
         **active('impressao_mapa')
     )
 
@@ -4243,11 +4263,14 @@ def impressao_mapa_imprimir():
     data_de = _parse_date(request.args.get('data_de')) or date.today()
     data_ate = _parse_date(request.args.get('data_ate')) or data_de
     clinica = (request.args.get('clinica') or '').strip()
+    ala, andar = _args_ala_andar()
     rel = gerar_impressao_mapa(
         data_de=data_de,
         data_ate=data_ate,
         clinica_nome=clinica or None,
         nutricionista_id=request.args.get('nutricionista', type=int),
+        ala=ala,
+        andar=andar,
     )
     return render_template(
         'nutricao_impressao_mapa_print.html',
@@ -4264,6 +4287,7 @@ def impressao_mapa_distribuicao():
         clinicas=_list_clinicas_db(somente_ativas=True),
         tipos=list_tipos_refeicao_impressao(),
         data_padrao=date.today().isoformat(),
+        **_ctx_impressao_local(),
         **active('impressao_mapa_distribuicao')
     )
 
@@ -4280,12 +4304,15 @@ def impressao_mapa_distribuicao_imprimir():
         if unica:
             clinicas = [p.strip() for p in unica.split(',') if p.strip()]
     modelo = (request.args.get('modelo') or 'lista').strip()
+    ala, andar = _args_ala_andar()
     if modelo in ('copeira', 'producao'):
         rel = gerar_impressao_distribuicao_leitos(
             data_ref=data_de,
             clinica_nomes=clinicas or None,
             tipo_refeicao=tipo,
             modelo=modelo,
+            ala=ala,
+            andar=andar,
         )
         return render_template(
             'nutricao_impressao_distribuicao_leitos_print.html',
@@ -4297,6 +4324,8 @@ def impressao_mapa_distribuicao_imprimir():
         data_ate=data_ate,
         clinica_nomes=clinicas or None,
         tipo_refeicao=tipo,
+        ala=ala,
+        andar=andar,
     )
     return render_template(
         'nutricao_impressao_mapa_distribuicao_print.html',
@@ -4653,6 +4682,7 @@ def relatorio_mapa_uma():
         grupos_clinica=list_grupos_clinica(somente_ativos=True),
         enfermarias=list_enfermarias(somente_ativas=True),
         data_padrao=hoje,
+        **_ctx_impressao_local(),
         **active('relatorio_mapa_uma')
     )
 
@@ -4689,6 +4719,7 @@ def _opcoes_mapa_uma(src):
     tipo = (src.get('tipo_mapa') or 'trabalho').strip().lower()
     if tipo not in ('trabalho', 'cobranca'):
         tipo = 'trabalho'
+    ala, andar = _args_ala_andar(src)
     return {
         'horarios': horarios_raw,
         'selecionar_horarios': _flag_uma(src, 'selecionar_horarios'),
@@ -4700,6 +4731,8 @@ def _opcoes_mapa_uma(src):
         'linhas_em_branco': linhas_branco,
         'separar_grupo': bool(_flag_uma(src, 'separar_grupo')),
         'nao_imprimir_produto': bool(_flag_uma(src, 'nao_imprimir_produto')),
+        'ala': ala,
+        'andar': andar,
     }
 
 
@@ -4741,6 +4774,7 @@ def totalizacao_dietas():
         grupos_clinica=list_grupos_clinica(somente_ativos=True),
         enfermarias=list_enfermarias(somente_ativas=True),
         data_padrao=date.today().isoformat(),
+        **_ctx_impressao_local(),
         **active('totalizacao_dietas')
     )
 
@@ -4755,6 +4789,7 @@ def totalizacao_dietas_imprimir():
     horarios = [x for x in (request.args.get('horarios') or '').split(',') if x.strip()]
     metodo = (request.args.get('metodo') or 'mapa').strip()
     imprimir_total = str(request.args.get('imprimir_total_geral', '1')).lower() in ('1', 'true', 'sim')
+    ala, andar = _args_ala_andar()
 
     rel = gerar_totalizacao_dietas(
         data_ref=data_ref,
@@ -4764,6 +4799,8 @@ def totalizacao_dietas_imprimir():
         horarios=horarios,
         metodo=metodo,
         imprimir_total_geral=imprimir_total,
+        ala=ala,
+        andar=andar,
     )
     return render_template(
         'nutricao_totalizacao_dietas_print.html',
@@ -4781,6 +4818,7 @@ def totalizacao_dietas_refeicoes():
         grupos_clinica=list_grupos_clinica(somente_ativos=True),
         enfermarias=list_enfermarias(somente_ativas=True),
         data_padrao=date.today().isoformat(),
+        **_ctx_impressao_local(),
         **active('totalizacao_dietas_refeicoes')
     )
 
@@ -4795,6 +4833,7 @@ def totalizacao_dietas_refeicoes_imprimir():
     horarios = [x for x in (request.args.get('horarios') or '').split(',') if x.strip()]
     metodo = (request.args.get('metodo') or 'todas').strip()
     imprimir_total = str(request.args.get('imprimir_total_geral', '1')).lower() in ('1', 'true', 'sim')
+    ala, andar = _args_ala_andar()
 
     rel = gerar_totalizacao_dietas_refeicoes(
         data_ref=data_ref,
@@ -4804,6 +4843,8 @@ def totalizacao_dietas_refeicoes_imprimir():
         horarios=horarios,
         metodo=metodo,
         imprimir_total_geral=imprimir_total,
+        ala=ala,
+        andar=andar,
     )
     return render_template(
         'nutricao_totalizacao_alimentos_print.html',
@@ -4817,6 +4858,7 @@ def _filtros_alimentos_ctx():
         clinicas=_list_clinicas_db(somente_ativas=False),
         enfermarias=list_enfermarias(somente_ativas=True),
         data_padrao=date.today().isoformat(),
+        **_ctx_impressao_local(),
     )
 
 
@@ -4825,7 +4867,8 @@ def _args_totalizacao_alimentos():
     imprimir_por = (request.args.get('imprimir_por') or 'clinica').strip()
     filtros = [x for x in (request.args.get('filtros') or '').split('|') if x.strip()]
     horarios = [x for x in (request.args.get('horarios') or '').split(',') if x.strip()]
-    return data_ref, imprimir_por, filtros, horarios
+    ala, andar = _args_ala_andar()
+    return data_ref, imprimir_por, filtros, horarios, ala, andar
 
 
 @nutricao.route('/nutricao/totalizacao-substituicoes')
@@ -4844,12 +4887,14 @@ def totalizacao_substituicoes():
 @nutricao.route('/nutricao/totalizacao-substituicoes/imprimir')
 def totalizacao_substituicoes_imprimir():
     seed_nutricao()
-    data_ref, imprimir_por, filtros, horarios = _args_totalizacao_alimentos()
+    data_ref, imprimir_por, filtros, horarios, ala, andar = _args_totalizacao_alimentos()
     rel = gerar_totalizacao_substituicoes(
         data_ref=data_ref,
         imprimir_por=imprimir_por,
         filtros=filtros,
         horarios=horarios,
+        ala=ala,
+        andar=andar,
     )
     return render_template(
         'nutricao_totalizacao_alimentos_print.html',
@@ -4875,7 +4920,7 @@ def totalizacao_consumo():
 @nutricao.route('/nutricao/totalizacao-consumo/imprimir')
 def totalizacao_consumo_imprimir():
     seed_nutricao()
-    data_ref, imprimir_por, filtros, horarios = _args_totalizacao_alimentos()
+    data_ref, imprimir_por, filtros, horarios, ala, andar = _args_totalizacao_alimentos()
     sem_substituicao = str(request.args.get('sem_substituicao', '')).lower() in ('1', 'true', 'sim')
     rel = gerar_totalizacao_consumo(
         data_ref=data_ref,
@@ -4883,6 +4928,8 @@ def totalizacao_consumo_imprimir():
         filtros=filtros,
         horarios=horarios,
         com_substituicao=not sem_substituicao,
+        ala=ala,
+        andar=andar,
     )
     return render_template(
         'nutricao_totalizacao_alimentos_print.html',
@@ -4909,13 +4956,15 @@ def totalizacao_pratos_dietas():
 @nutricao.route('/nutricao/totalizacao-pratos-dietas/imprimir')
 def totalizacao_pratos_dietas_imprimir():
     seed_nutricao()
-    data_ref, imprimir_por, filtros, horarios = _args_totalizacao_alimentos()
+    data_ref, imprimir_por, filtros, horarios, ala, andar = _args_totalizacao_alimentos()
     rel = gerar_totalizacao_pratos_dietas(
         data_ref=data_ref,
         imprimir_por=imprimir_por,
         filtros=filtros,
         horarios=horarios,
         totalizar=(request.args.get('totalizar') or 'ambos').strip(),
+        ala=ala,
+        andar=andar,
     )
     return render_template(
         'nutricao_totalizacao_alimentos_print.html',
@@ -4932,6 +4981,7 @@ def cardapio_servido():
         clinicas=_list_clinicas_db(somente_ativas=False),
         enfermarias=list_enfermarias(somente_ativas=True),
         data_padrao=date.today().isoformat(),
+        **_ctx_impressao_local(),
         **active('cardapio_servido')
     )
 
@@ -4943,11 +4993,14 @@ def cardapio_servido_imprimir():
     clinicas = [x for x in (request.args.get('clinicas') or '').split('|') if x.strip()]
     enfermarias = [x for x in (request.args.get('enfermarias') or '').split('|') if x.strip()]
     horarios = [x for x in (request.args.get('horarios') or '').split(',') if x.strip()]
+    ala, andar = _args_ala_andar()
     rel = gerar_cardapio_servido(
         data_ref=data_ref,
         clinicas=clinicas,
         enfermarias=enfermarias,
         horarios=horarios,
+        ala=ala,
+        andar=andar,
     )
     return render_template(
         'nutricao_cardapio_servido_print.html',

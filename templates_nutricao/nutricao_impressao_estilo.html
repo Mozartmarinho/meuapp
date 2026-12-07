@@ -23,7 +23,9 @@
 .imp-card-head span { font-size: 0.75rem; color: #64748b; }
 .imp-field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
 .imp-field + .imp-field, .imp-grid + .imp-field, .imp-field + .imp-grid { margin-top: 0.95rem; }
-.imp-grid > .imp-field { margin-top: 0; }
+.imp-grid > .imp-field,
+.eti-grid > .imp-field,
+.tot-grid > .imp-field { margin-top: 0; }
 .imp-label { font-size: 0.72rem; font-weight: 700; color: #475569; letter-spacing: 0.02em; }
 .imp-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; }
 .imp-grid {
@@ -134,17 +136,69 @@ function impChipsBind(box){
     if (!box.querySelector('input[type="checkbox"]:checked')) todos.checked = true;
   });
 }
+function impNorm(s){
+  return String(s || '').trim().toUpperCase();
+}
+function impLocalSelecionado(){
+  const ala = document.getElementById('fAla');
+  const andar = document.getElementById('fAndar');
+  return {
+    ala: impNorm(ala && ala.value),
+    andar: impNorm(andar && andar.value),
+  };
+}
+function impCombinaLocal(alas, andares){
+  const loc = impLocalSelecionado();
+  const listaAla = (alas || []).map(impNorm).filter(Boolean);
+  const listaAndar = (andares || []).map(impNorm).filter(Boolean);
+  if (loc.ala && listaAla.indexOf(loc.ala) < 0) return false;
+  if (loc.andar && listaAndar.indexOf(loc.andar) < 0) return false;
+  return true;
+}
+function impFiltrarCadastro(itens){
+  return (itens || []).filter(item => impCombinaLocal(item.alas, item.andares));
+}
+function impLabelNoLocal(label){
+  if (!label || label.classList.contains('imp-chip-todos')) return true;
+  if (!label.hasAttribute('data-alas') && !label.hasAttribute('data-andares')) return true;
+  return impCombinaLocal(
+    (label.dataset.alas || '').split('|'),
+    (label.dataset.andares || '').split('|'),
+  );
+}
+function impAplicarVisibilidadeChips(){
+  document.querySelectorAll('.imp-chips').forEach(box => {
+    const busca = document.querySelector('.imp-busca[data-chips="' + box.id + '"]');
+    const termo = busca ? busca.value.trim().toLowerCase() : '';
+    box.querySelectorAll('label').forEach(l => {
+      if (l.classList.contains('imp-chip-todos')) return;
+      const okBusca = !termo || l.textContent.toLowerCase().includes(termo);
+      l.hidden = !(impLabelNoLocal(l) && okBusca);
+      const input = l.querySelector('input');
+      if (l.hidden && input && input.checked) input.checked = false;
+    });
+    if (!box.querySelector('input:checked')){
+      const todos = box.querySelector('input[data-todos], input[value=""]');
+      if (todos) todos.checked = true;
+    }
+  });
+}
+function impAoMudarLocal(){
+  impAplicarVisibilidadeChips();
+  if (typeof window.impRecarregarLocais === 'function') window.impRecarregarLocais();
+}
+function impAnexarLocal(qs){
+  const ala = (document.getElementById('fAla') && document.getElementById('fAla').value) || '';
+  const andar = (document.getElementById('fAndar') && document.getElementById('fAndar').value) || '';
+  if (ala) qs.set('ala', ala);
+  if (andar) qs.set('andar', andar);
+  return qs;
+}
 /* Campo de busca que filtra os chips da lista indicada em data-chips. */
 document.addEventListener('input', (ev) => {
   const campo = ev.target;
   if (!campo.matches || !campo.matches('.imp-busca[data-chips]')) return;
-  const box = document.getElementById(campo.dataset.chips);
-  if (!box) return;
-  const termo = campo.value.trim().toLowerCase();
-  box.querySelectorAll('label').forEach(l => {
-    if (l.classList.contains('imp-chip-todos')) return;
-    l.hidden = !!termo && !l.textContent.toLowerCase().includes(termo);
-  });
+  impAplicarVisibilidadeChips();
 });
 function impChipsValores(box){
   return [...box.querySelectorAll('input[type="checkbox"]:checked')].map(c => c.value);

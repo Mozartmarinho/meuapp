@@ -1,5 +1,6 @@
 {% extends "base_nutricao.html" %}
 {% block content %}
+{% include "nutricao_impressao_estilo.html" %}
 <div class="eti-gen">
   <div class="page-header">
     <h1>Impressão de etiquetas</h1>
@@ -39,6 +40,7 @@
         </div>
         <a class="eti-link" href="{{ url_for('nutricao.totalizacao_direta') }}">Abrir totalização direta</a>
       </div>
+      {% include "nutricao_filtro_ala_andar.html" %}
       <div class="eti-field">
         <span class="eti-label">Imprimir por</span>
         <div class="eti-pills">
@@ -150,7 +152,7 @@
 .eti-label { font-size: 0.72rem; font-weight: 700; color: #475569; letter-spacing: 0.02em; }
 .eti-grid {
   display: grid;
-  grid-template-columns: minmax(160px, 200px) minmax(220px, 1.2fr) minmax(180px, 0.8fr) minmax(180px, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0.85rem 1rem;
   margin-top: 0.95rem;
   align-items: start;
@@ -247,14 +249,17 @@ function atualizarFiltro(){
   const por = document.querySelector('input[name="imprimirPor"]:checked')?.value || 'clinica';
   const lbl = document.getElementById('lblFiltro');
   const sel = document.getElementById('fFiltro');
+  const itens = (typeof impFiltrarCadastro === 'function')
+    ? impFiltrarCadastro(por === 'enfermaria' ? ENFERMARIAS : CLINICAS)
+    : (por === 'enfermaria' ? ENFERMARIAS : CLINICAS);
   if (por === 'enfermaria'){
     lbl.textContent = 'Enfermaria';
-    sel.innerHTML = '<option value="">Todas</option>' + ENFERMARIAS.map(e =>
+    sel.innerHTML = '<option value="">Todas</option>' + itens.map(e =>
       `<option value="${e.id}" data-nome="${esc(e.nome)}">${esc(e.nome)}</option>`
     ).join('');
   } else {
     lbl.textContent = 'Clínica';
-    sel.innerHTML = '<option value="">Todas</option>' + CLINICAS.map(c =>
+    sel.innerHTML = '<option value="">Todas</option>' + itens.map(c =>
       `<option value="${c.id}" data-nome="${esc(c.nome)}">${esc(c.nome)}</option>`
     ).join('');
   }
@@ -302,9 +307,11 @@ function gerarEtiquetas(){
     modelo: p.modelo
   });
   if (p.filtro_id) qs.set('filtro_id', p.filtro_id);
+  if (typeof impAnexarLocal === 'function') impAnexarLocal(qs);
   window.open('/nutricao/impressao-etiquetas/imprimir?' + qs.toString(), '_blank');
 }
 
+window.impRecarregarLocais = atualizarFiltro;
 atualizarFiltro();
 toggleAltHora();
 </script>
