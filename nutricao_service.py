@@ -7698,11 +7698,11 @@ def _preco_unitario_item(nome_item, ref_key, payer, idx):
     return 0.0, 'sem preço'
 
 
-def _add_linha_fat_valor(linhas, *, data_ref, fonte, pessoa, clinica, item, ref_key, qtd, payer, idx):
+def _add_linha_fat_valor(linhas, *, data_ref, fonte, pessoa, clinica, item, ref_key, qtd, payer, idx, extra=None):
     qtd = max(int(qtd or 1), 1)
     unit, origem = _preco_unitario_item(item, ref_key, payer, idx)
     total = round(unit * qtd, 2)
-    linhas.append({
+    row = {
         'data': data_ref.isoformat() if data_ref else '',
         'data_label': data_ref.strftime('%d/%m/%Y') if data_ref else '',
         'fonte': fonte,
@@ -7716,13 +7716,22 @@ def _add_linha_fat_valor(linhas, *, data_ref, fonte, pessoa, clinica, item, ref_
         'total': total,
         'origem_preco': origem,
         'payer': payer,
-    })
+        'saida': False,
+        'uma': '',
+    }
+    if extra:
+        row.update(extra)
+    linhas.append(row)
 
 
-def relatorio_faturamento_valores(data_de, data_ate):
-    """Faturamento com valores: mapa + acompanhante + funcionários × preços."""
+def relatorio_faturamento_valores(data_de, data_ate, incluir_saidas=False):
+    """Faturamento com valores: mapa + acompanhante + funcionários × preços.
+
+    incluir_saidas: conta também o dia da alta (linha baixada no mapa e
+    acompanhante com data de saída), que o faturamento padrão deixa de fora.
+    """
     from collections import defaultdict
-    from sqlalchemy import or_
+    from sqlalchemy import and_, or_
 
     data_de = data_de or date.today()
     data_ate = data_ate or data_de
@@ -7739,13 +7748,26 @@ def relatorio_faturamento_valores(data_de, data_ate):
     idx = _indexes_precos_faturamento()
     linhas = []
 
+    filtro_mapa = [
+        NutMapaRefeicao.data_refeicao >= data_de,
+        NutMapaRefeicao.data_refeicao <= data_ate,
+    ]
+    if incluir_saidas:
+        filtro_mapa.append(or_(
+            NutMapaRefeicao.ativo.is_(True),
+            and_(
+                NutMapaRefeicao.ativo.is_(False),
+                NutMapaRefeicao.data_saida.isnot(None),
+                NutMapaRefeicao.data_refeicao <= NutMapaRefeicao.data_saida,
+                NutMapaRefeicao.motivo_saida.isnot(None),
+                db.func.trim(NutMapaRefeicao.motivo_saida) != '',
+            ),
+        ))
+    else:
+        filtro_mapa.append(NutMapaRefeicao.ativo.is_(True))
     mapa_rows = (
         _q(NutMapaRefeicao)
-        .filter(
-            NutMapaRefeicao.data_refeicao >= data_de,
-            NutMapaRefeicao.data_refeicao <= data_ate,
-            NutMapaRefeicao.ativo.is_(True),
-        )
+        .filter(*filtro_mapa)
         .order_by(NutMapaRefeicao.data_refeicao, NutMapaRefeicao.clinica, NutMapaRefeicao.nome)
         .all()
     )
@@ -7758,6 +7780,7 @@ def relatorio_faturamento_valores(data_de, data_ate):
             )
         dieta = (l.dieta or '').strip() or 'SEM DIETA'
         clinica = (l.clinica or '').strip() or 'SEM CLÍNICA'
+        extra_mapa = {'saida': not bool(l.ativo), 'uma': ''}
         for ref_key, flag in REFEICAO_FLAGS:
             if getattr(l, flag, False):
                 _add_linha_fat_valor(
@@ -7771,6 +7794,7 @@ def relatorio_faturamento_valores(data_de, data_ate):
                     qtd=1,
                     payer='empresa',
                     idx=idx,
+                    extra=extra_mapa,
                 )
         # Itens livres (extras / enterais / etc.) → preço médio do produto ou catálogo
         for campo, label in (
@@ -7792,6 +7816,7 @@ def relatorio_faturamento_valores(data_de, data_ate):
                     qtd=1,
                     payer='empresa',
                     idx=idx,
+                    extra={'saida': not bool(l.ativo), 'uma': label},
                 )
 
     ac_rows = (
@@ -7799,7 +7824,7 @@ def relatorio_faturamento_valores(data_de, data_ate):
         .filter(NutRefeicaoAcompanhante.ativo.is_(True))
         .filter(or_(
             NutRefeicaoAcompanhante.data_saida.is_(None),
-            NutRefeicaoAcompanhante.data_saida > data_de,
+            NutRefeicaoAcompanhante.data_saida >= data_de if incluir_saidas else NutRefeicaoAcompanhante.data_saida > data_de,
         ))
         .filter(or_(
             NutRefeicaoAcompanhante.data_refeicao.is_(None),
@@ -7814,7 +7839,9 @@ def relatorio_faturamento_valores(data_de, data_ate):
         data_ref = a.data_refeicao or data_de
         if data_ref < data_de or data_ref > data_ate:
             continue
-        if a.data_saida and a.data_saida <= data_ref:
+        if a.data_saida and a.data_saida < data_ref:
+            continue
+        if a.data_saida and a.data_saida == data_ref and not incluir_saidas:
             continue
         clinica = _clinica_para_acompanhante(a, data_ref, clinica_por_paciente_dia)
         dieta = (
@@ -7841,6 +7868,7 @@ def relatorio_faturamento_valores(data_de, data_ate):
                 qtd=qtd,
                 payer='acompanhante',
                 idx=idx,
+                extra={'saida': bool(a.data_saida and a.data_saida == data_ref), 'uma': ''},
             )
 
     func_rows = (
@@ -7925,6 +7953,457 @@ def relatorio_faturamento_valores(data_de, data_ate):
         'total_valor': total_valor,
         'qtd_linhas': len(linhas),
         'qtd_sem_preco': sem_preco,
+    }
+
+
+def _custo_unitario_produto(nome, idx, origem, preco_venda):
+    """Custo de estoque: preço médio do produto com o mesmo nome, senão o preço resolvido no cadastro de produto."""
+    chave = _norm_nome_preco(nome)
+    custo = float((idx.get('produtos_por_nome') or {}).get(chave) or 0)
+    if custo <= 0 and origem == 'produto (preço médio)':
+        custo = float(preco_venda or 0)
+    return round(custo, 2)
+
+
+def _margem_periodo(receita, despesa):
+    receita = float(receita or 0)
+    if receita <= 0:
+        return 0.0
+    return round((receita - float(despesa or 0)) / receita * 100, 1)
+
+
+def _classe_risco_linha(row):
+    uma = row.get('uma') or ''
+    if uma == 'Enteral':
+        return 'enteral'
+    if uma == 'Fórmula infantil':
+        return 'formula'
+    if uma == 'Suplemento':
+        return 'suplemento'
+    if uma == 'LVE':
+        return 'lve'
+    nome = _norm_nome_preco(row.get('item'))
+    if 'LIQUID' in nome:
+        return 'liquidas'
+    if 'ENTERAL' in nome:
+        return 'enteral'
+    if 'SUPLEMENT' in nome:
+        return 'suplemento'
+    return ''
+
+
+def relatorio_analise_custos(data_de, data_ate, ordenar='nome'):
+    """Análise de custos a partir do mapa, saídas, acompanhantes, funcionários e preços cadastrados.
+
+    Créditos: valor faturado (dieta × tipo, catálogo ou produto).
+    Débitos: preço médio do produto quando o item sai do estoque
+    (suplemento, enteral, fórmula, LVE, extra ou nome igual a um produto).
+    """
+    from collections import defaultdict
+    from sqlalchemy import and_, or_
+
+    data_de = data_de or date.today()
+    data_ate = data_ate or data_de
+    if data_ate < data_de:
+        data_de, data_ate = data_ate, data_de
+    aviso = ''
+    if (data_ate - data_de).days > 120:
+        data_ate = data_de + timedelta(days=120)
+        aviso = 'Período limitado a 121 dias.'
+    ordenar = ordenar if ordenar in ('nome', 'valor') else 'nome'
+
+    fat = relatorio_faturamento_valores(data_de, data_ate, incluir_saidas=True)
+    idx = _indexes_precos_faturamento()
+    linhas = fat['linhas']
+    meals = tuple(ref for ref, _flag in REFEICAO_FLAGS)
+
+    por_dia = defaultdict(lambda: {
+        'credito': 0.0, 'debito': 0.0,
+        'pacientes': 0, 'extras': 0, 'saidas': 0,
+        'acomp': 0, 'func': 0,
+    })
+    tot_cli_dieta = {}
+    tot_dieta = {}
+    tot_cli = {}
+    tot_fat = {}
+    tot_sup = {}
+    tot_risco = {}
+    tot_fonte = defaultdict(lambda: {'quantidade': 0, 'receita': 0.0, 'despesa': 0.0})
+    tot_mes = {}
+    saidas_chaves = set()
+    creditos = debitos = 0.0
+    refeicoes = sem_preco = 0
+
+    def _bucket_meals():
+        return {m: 0 for m in meals}
+
+    def _touch_cli(clinica):
+        row = tot_cli.get(clinica)
+        if row is None:
+            row = {
+                'clinica': clinica, 'receita': 0.0, 'despesa': 0.0,
+                'refeicoes': 0, 'saidas': 0, 'sem_preco': 0,
+            }
+            tot_cli[clinica] = row
+        return row
+
+    for row in linhas:
+        qtd = int(row['quantidade'] or 0)
+        receita = float(row['total'] or 0)
+        custo_u = _custo_unitario_produto(row['item'], idx, row['origem_preco'], row['preco_unitario'])
+        despesa = round(custo_u * qtd, 2)
+        row['custo_unitario'] = custo_u
+        row['custo'] = despesa
+        creditos += receita
+        debitos += despesa
+        if receita <= 0:
+            sem_preco += qtd
+
+        dia = por_dia[row['data']]
+        dia['credito'] += receita
+        dia['debito'] += despesa
+        fonte = row['fonte']
+        tot_fonte[fonte]['quantidade'] += qtd
+        tot_fonte[fonte]['receita'] += receita
+        tot_fonte[fonte]['despesa'] += despesa
+
+        clinica = row['clinica']
+        cli = _touch_cli(clinica)
+        cli['receita'] += receita
+        cli['despesa'] += despesa
+        if receita <= 0:
+            cli['sem_preco'] += qtd
+
+        fat_row = tot_fat.get(clinica)
+        if fat_row is None:
+            fat_row = {
+                'clinica': clinica, 'mapa': 0, 'saidas': 0,
+                'acompanhantes': 0, 'funcionarios': 0, 'sem_preco': 0,
+                'receita': 0.0, 'despesa': 0.0,
+            }
+            tot_fat[clinica] = fat_row
+        fat_row['receita'] += receita
+        fat_row['despesa'] += despesa
+        if receita <= 0:
+            fat_row['sem_preco'] += qtd
+
+        meal = row['refeicao_key']
+        if meal in meals:
+            refeicoes += qtd
+            cli['refeicoes'] += qtd
+            if fonte == 'Paciente':
+                dia['pacientes'] += qtd
+                if row.get('saida'):
+                    fat_row['saidas'] += qtd
+                else:
+                    fat_row['mapa'] += qtd
+            elif fonte == 'Acompanhante':
+                dia['extras'] += qtd
+                dia['acomp'] += qtd
+                fat_row['acompanhantes'] += qtd
+            else:
+                dia['extras'] += qtd
+                dia['func'] += qtd
+                fat_row['funcionarios'] += qtd
+            if row.get('saida'):
+                dia['saidas'] += qtd
+                cli['saidas'] += qtd
+                if fonte != 'Paciente':
+                    fat_row['saidas'] += qtd
+                saidas_chaves.add((fonte, row['pessoa'], row['data']))
+
+            chave_cd = (clinica, row['item'])
+            bloco = tot_cli_dieta.get(chave_cd)
+            if bloco is None:
+                bloco = {'clinica': clinica, 'dieta': row['item'], 'receita': 0.0, 'despesa': 0.0, **_bucket_meals()}
+                tot_cli_dieta[chave_cd] = bloco
+            bloco[meal] += qtd
+            bloco['receita'] += receita
+            bloco['despesa'] += despesa
+
+            dbloco = tot_dieta.get(row['item'])
+            if dbloco is None:
+                dbloco = {'dieta': row['item'], 'receita': 0.0, 'despesa': 0.0, **_bucket_meals()}
+                tot_dieta[row['item']] = dbloco
+            dbloco[meal] += qtd
+            dbloco['receita'] += receita
+            dbloco['despesa'] += despesa
+        elif row.get('saida'):
+            saidas_chaves.add((fonte, row['pessoa'], row['data']))
+
+        uma = row.get('uma') or ''
+        if uma:
+            sup = tot_sup.get(_norm_nome_preco(row['item']) or uma)
+            if sup is None:
+                sup = {'item': row['item'], 'tipo': uma, 'quantidade': 0, 'receita': 0.0, 'despesa': 0.0}
+                tot_sup[_norm_nome_preco(row['item']) or uma] = sup
+            sup['quantidade'] += qtd
+            sup['receita'] += receita
+            sup['despesa'] += despesa
+
+        classe = _classe_risco_linha(row)
+        if classe:
+            risco = tot_risco.get(clinica)
+            if risco is None:
+                risco = {
+                    'clinica': clinica, 'enteral': 0, 'formula': 0,
+                    'suplemento': 0, 'lve': 0, 'liquidas': 0,
+                    'quantidade': 0, 'receita': 0.0, 'despesa': 0.0,
+                }
+                tot_risco[clinica] = risco
+            risco[classe] += qtd
+            risco['quantidade'] += qtd
+            risco['receita'] += receita
+            risco['despesa'] += despesa
+
+        mes_key = (row['data'] or '')[:7]
+        if mes_key:
+            mes = tot_mes.get(mes_key)
+            if mes is None:
+                mes = {
+                    'periodo': mes_key, 'pacientes': 0, 'acompanhantes': 0,
+                    'funcionarios': 0, 'saidas': 0, 'receita': 0.0, 'despesa': 0.0,
+                }
+                tot_mes[mes_key] = mes
+            mes['receita'] += receita
+            mes['despesa'] += despesa
+            if meal in meals:
+                if fonte == 'Paciente':
+                    mes['pacientes'] += qtd
+                elif fonte == 'Acompanhante':
+                    mes['acompanhantes'] += qtd
+                else:
+                    mes['funcionarios'] += qtd
+                if row.get('saida'):
+                    mes['saidas'] += qtd
+
+    labels = []
+    serie_pac = []
+    serie_ext = []
+    serie_ref = []
+    serie_sai = []
+    cur = data_de
+    while cur <= data_ate:
+        key = cur.isoformat()
+        info = por_dia.get(key) or {}
+        labels.append(cur.strftime('%d/%m'))
+        serie_pac.append(int(info.get('pacientes') or 0))
+        serie_ext.append(int(info.get('extras') or 0))
+        serie_ref.append(int(info.get('pacientes') or 0) + int(info.get('extras') or 0))
+        serie_sai.append(int(info.get('saidas') or 0))
+        cur = cur + timedelta(days=1)
+
+    def _ordenar(rows, nome_key, valor_key='receita'):
+        if ordenar == 'valor':
+            rows.sort(key=lambda r: (-float(r.get(valor_key) or 0), r.get(nome_key) or ''))
+        else:
+            rows.sort(key=lambda r: (r.get(nome_key) or '', r.get('dieta') or r.get('item') or ''))
+        return rows
+
+    def _fechar_meal(row):
+        row['total'] = sum(int(row.get(m) or 0) for m in meals)
+        row['receita'] = round(row['receita'], 2)
+        row['despesa'] = round(row['despesa'], 2)
+        row['saldo'] = round(row['receita'] - row['despesa'], 2)
+        return row
+
+    totalizacao = [_fechar_meal(r) for r in tot_cli_dieta.values()]
+    dietas = [_fechar_meal(r) for r in tot_dieta.values()]
+    _ordenar(totalizacao, 'clinica')
+    _ordenar(dietas, 'dieta')
+
+    clinicas = []
+    for row in tot_cli.values():
+        receita = round(row['receita'], 2)
+        despesa = round(row['despesa'], 2)
+        clinicas.append({
+            'clinica': row['clinica'],
+            'receita': receita,
+            'despesa': despesa,
+            'saldo': round(receita - despesa, 2),
+            'margem': _margem_periodo(receita, despesa),
+            'refeicoes': row['refeicoes'],
+            'saidas': row['saidas'],
+            'sem_preco': row['sem_preco'],
+        })
+    _ordenar(clinicas, 'clinica')
+
+    faturamento_mapa = []
+    for row in tot_fat.values():
+        receita = round(row['receita'], 2)
+        despesa = round(row['despesa'], 2)
+        faturamento_mapa.append({
+            'clinica': row['clinica'],
+            'mapa': row['mapa'],
+            'saidas': row['saidas'],
+            'acompanhantes': row['acompanhantes'],
+            'funcionarios': row['funcionarios'],
+            'sem_preco': row['sem_preco'],
+            'receita': receita,
+            'despesa': despesa,
+            'saldo': round(receita - despesa, 2),
+        })
+    _ordenar(faturamento_mapa, 'clinica')
+
+    suplementos = []
+    for row in tot_sup.values():
+        suplementos.append({
+            'item': row['item'],
+            'tipo': row['tipo'],
+            'quantidade': row['quantidade'],
+            'receita': round(row['receita'], 2),
+            'despesa': round(row['despesa'], 2),
+        })
+    _ordenar(suplementos, 'item', 'receita')
+
+    riscos = []
+    for row in tot_risco.values():
+        riscos.append({
+            'clinica': row['clinica'],
+            'enteral': row['enteral'],
+            'formula': row['formula'],
+            'suplemento': row['suplemento'],
+            'lve': row['lve'],
+            'liquidas': row['liquidas'],
+            'quantidade': row['quantidade'],
+            'receita': round(row['receita'], 2),
+            'despesa': round(row['despesa'], 2),
+        })
+    _ordenar(riscos, 'clinica')
+
+    meses = []
+    for key in sorted(tot_mes):
+        row = tot_mes[key]
+        try:
+            rotulo = date(int(key[:4]), int(key[5:7]), 1).strftime('%m/%Y')
+        except (TypeError, ValueError):
+            rotulo = key
+        meses.append({
+            'periodo': rotulo,
+            'pacientes': row['pacientes'],
+            'acompanhantes': row['acompanhantes'],
+            'funcionarios': row['funcionarios'],
+            'saidas': row['saidas'],
+            'receita': round(row['receita'], 2),
+            'despesa': round(row['despesa'], 2),
+        })
+
+    substituicoes = []
+    resumo_sub = {}
+    mapa_sub = (
+        _q(NutMapaRefeicao)
+        .filter(
+            NutMapaRefeicao.data_refeicao >= data_de,
+            NutMapaRefeicao.data_refeicao <= data_ate,
+            or_(
+                NutMapaRefeicao.ativo.is_(True),
+                and_(
+                    NutMapaRefeicao.ativo.is_(False),
+                    NutMapaRefeicao.data_saida.isnot(None),
+                    NutMapaRefeicao.data_refeicao <= NutMapaRefeicao.data_saida,
+                ),
+            ),
+        )
+        .all()
+    )
+    for linha in mapa_sub:
+        bruto = linha.get_substituicoes()
+        if not bruto:
+            continue
+        clinica = (linha.clinica or '').strip() or 'SEM CLÍNICA'
+        for meal, bloco in bruto.items():
+            if meal not in meals or not isinstance(bloco, dict):
+                continue
+            for par in bloco.get('pares') or []:
+                if not isinstance(par, dict):
+                    continue
+                adicionar = (par.get('adicionar') or '').strip()
+                remover = (par.get('remover') or '').strip()
+                if not adicionar and not remover:
+                    continue
+                valor = custo = 0.0
+                if adicionar:
+                    unit, origem = _preco_unitario_item(adicionar, meal, 'empresa', idx)
+                    valor = round(unit, 2)
+                    custo = _custo_unitario_produto(adicionar, idx, origem, unit)
+                    agg = resumo_sub.get(_norm_nome_preco(adicionar))
+                    if agg is None:
+                        agg = {'item': adicionar, 'quantidade': 0, 'valor': 0.0, 'custo': 0.0}
+                        resumo_sub[_norm_nome_preco(adicionar)] = agg
+                    agg['quantidade'] += 1
+                    agg['valor'] += valor
+                    agg['custo'] += custo
+                if len(substituicoes) < 400:
+                    substituicoes.append({
+                        'data_label': linha.data_refeicao.strftime('%d/%m/%Y') if linha.data_refeicao else '',
+                        'clinica': clinica,
+                        'pessoa': linha.nome or '',
+                        'refeicao': _REF_KEY_LABELS.get(meal, meal),
+                        'adicionar': adicionar,
+                        'remover': remover,
+                        'valor': valor,
+                        'custo': custo,
+                    })
+
+    resumo_substituicoes = [
+        {
+            'item': v['item'],
+            'quantidade': v['quantidade'],
+            'valor': round(v['valor'], 2),
+            'custo': round(v['custo'], 2),
+        }
+        for v in resumo_sub.values()
+    ]
+    _ordenar(resumo_substituicoes, 'item', 'valor')
+
+    creditos = round(creditos, 2)
+    debitos = round(debitos, 2)
+    fontes = [
+        {
+            'fonte': nome,
+            'quantidade': vals['quantidade'],
+            'receita': round(vals['receita'], 2),
+            'despesa': round(vals['despesa'], 2),
+        }
+        for nome, vals in sorted(tot_fonte.items())
+    ]
+
+    return {
+        'data_de': data_de.isoformat(),
+        'data_ate': data_ate.isoformat(),
+        'data_de_label': data_de.strftime('%d/%m/%Y'),
+        'data_ate_label': data_ate.strftime('%d/%m/%Y'),
+        'aviso': aviso,
+        'ordenar': ordenar,
+        'cards': {
+            'creditos': creditos,
+            'debitos': debitos,
+            'saldo': round(creditos - debitos, 2),
+            'margem': _margem_periodo(creditos, debitos),
+            'refeicoes': refeicoes,
+            'saidas': len(saidas_chaves),
+            'sem_preco': sem_preco,
+        },
+        'fontes': fontes,
+        'evolucao': {
+            'labels': labels,
+            'pacientes': serie_pac,
+            'extras': serie_ext,
+        },
+        'consumo_evolucao': {
+            'labels': labels,
+            'refeicoes': serie_ref,
+            'saidas': serie_sai,
+        },
+        'consumo': meses,
+        'totalizacao': totalizacao,
+        'dietas': dietas,
+        'clinicas': clinicas,
+        'faturamento_mapa': faturamento_mapa,
+        'suplementos': suplementos,
+        'substituicoes': substituicoes,
+        'substituicoes_resumo': resumo_substituicoes,
+        'riscos': riscos,
     }
 
 

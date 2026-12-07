@@ -117,6 +117,7 @@ from nutricao_service import (
     totalizar_mapa_uma,
     relatorio_faturamento,
     relatorio_faturamento_valores,
+    relatorio_analise_custos,
     totalizacao_dietas as gerar_totalizacao_dietas,
     totalizacao_dietas_refeicoes as gerar_totalizacao_dietas_refeicoes,
     totalizacao_substituicao_alimentos as gerar_totalizacao_substituicoes,
@@ -227,6 +228,7 @@ def _chaves_menu_nutricao(path, method):
         ('/nutricao/cardapio-servido', ('cardapio_servido',), ('cardapio_servido',)),
         ('/nutricao/faturamento-valores', ('faturamento_valores',), ('faturamento_valores',)),
         ('/nutricao/faturamento', ('faturamento',), ('faturamento',)),
+        ('/nutricao/api/analise-custos', ('relatorios',), ('relatorios',)),
         ('/nutricao/relatorios', ('relatorios',), ('relatorios',)),
         ('/nutricao/auditoria', ('auditoria',), ('auditoria',)),
         ('/nutricao/api/logs', ('auditoria',), ('auditoria',)),
@@ -4662,14 +4664,23 @@ def api_produtos_legado():
 # ---- RELATÓRIOS ----
 @nutricao.route('/nutricao/relatorios')
 def relatorios():
+    hoje = date.today()
     return render_template(
         'nutricao_relatorios.html',
-        totalizacoes=[],
-        consumo_mensal=[],
-        faturamento_mapa=[],
-        mapa_suplementos=[],
+        data_de=hoje.replace(day=1).isoformat(),
+        data_ate=hoje.isoformat(),
         **active('relatorios')
     )
+
+
+@nutricao.route('/nutricao/api/analise-custos')
+def api_analise_custos():
+    seed_nutricao()
+    hoje = date.today()
+    data_de = _parse_date(request.args.get('data_de')) or hoje.replace(day=1)
+    data_ate = _parse_date(request.args.get('data_ate')) or hoje
+    ordenar = (request.args.get('ordenar') or 'nome').strip()
+    return jsonify(relatorio_analise_custos(data_de, data_ate, ordenar=ordenar))
 
 
 @nutricao.route('/nutricao/relatorio-mapa-uma')

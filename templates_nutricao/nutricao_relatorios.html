@@ -3,27 +3,27 @@
 <div class="custos-analise">
 <div class="page-header">
   <h1>Análise de Custos</h1>
-  <p>Relatórios de custos, totalização de dietas e faturamento</p>
+  <p>Créditos, débitos e refeições a partir do mapa, das saídas, dos acompanhantes, dos funcionários e dos preços cadastrados</p>
 </div>
 
 <div class="tabs">
-  <button class="tab active" onclick="mudarAbaRel('custos',this)">Créditos x Débitos</button>
-  <button class="tab" onclick="mudarAbaRel('dietas',this)">Dietas</button>
-  <button class="tab" onclick="mudarAbaRel('clinicas',this)">Clínicas</button>
-  <button class="tab" onclick="mudarAbaRel('consumo',this)">Consumo Mensal</button>
-  <button class="tab" onclick="mudarAbaRel('faturamento_mapa',this)">Faturamento x Mapa</button>
-  <button class="tab" onclick="mudarAbaRel('suplementos',this)">Mapa de Suplementos</button>
+  <button class="tab active" type="button" onclick="mudarAbaRel('custos',this)">Créditos x Débitos</button>
+  <button class="tab" type="button" onclick="mudarAbaRel('dietas',this)">Dietas</button>
+  <button class="tab" type="button" onclick="mudarAbaRel('clinicas',this)">Clínicas</button>
+  <button class="tab" type="button" onclick="mudarAbaRel('consumo',this)">Consumo Mensal</button>
+  <button class="tab" type="button" onclick="mudarAbaRel('faturamento_mapa',this)">Faturamento x Mapa</button>
+  <button class="tab" type="button" onclick="mudarAbaRel('suplementos',this)">Mapa de Suplementos</button>
 </div>
 
 <div id="painelFiltros" class="filter-panel">
   <div class="filter-grid">
     <div class="form-group">
       <label class="form-label">De:</label>
-      <input class="form-control" type="date" id="filtroDataInicio" value="2025-01-01">
+      <input class="form-control" type="date" id="filtroDataInicio" value="{{ data_de }}">
     </div>
     <div class="form-group">
       <label class="form-label">Até:</label>
-      <input class="form-control" type="date" id="filtroDataFim" value="2025-01-31">
+      <input class="form-control" type="date" id="filtroDataFim" value="{{ data_ate }}">
     </div>
     <div class="form-group">
       <label class="form-label">Centro de Custo</label>
@@ -43,79 +43,82 @@
     </div>
   </div>
   <div class="custos-actions">
-    <button class="btn btn-primary" onclick="gerarRelatorio()">📊 Visualizar</button>
-    <button class="btn btn-secondary" onclick="exportarRelatorio()">📥 Exportar</button>
-    <button class="btn btn-secondary" onclick="fecharRelatorio()">✕ Fechar</button>
+    <button class="btn btn-primary" type="button" id="btnVisualizar" onclick="gerarRelatorio()">Visualizar</button>
+    <button class="btn btn-secondary" type="button" onclick="exportarRelatorio()">Exportar</button>
+    <button class="btn btn-secondary" type="button" onclick="fecharRelatorio()">Fechar</button>
   </div>
-</div>
-
-<div id="painelResultados" style="display:none">
-  <div class="card">
-    <div class="card-header">
-      <h3 id="tituloRelatorio">Resultado da Análise</h3>
-      <span class="subtitle" id="subtituloRelatorio">Período: 01/01/2025 a 31/01/2025</span>
-    </div>
-    <div id="conteudoRelatorio" style="overflow-x:auto"></div>
-  </div>
+  <p class="custos-nota" id="statusRelatorio">Créditos usam o preço cadastrado. Débitos usam o preço médio do produto nas saídas de suplementos, fórmulas, enterais, LVE e extras.</p>
 </div>
 
 <div id="painelCustos">
   <div class="stats-grid">
     <div class="stat-card">
       <div class="stat-icon green">📈</div>
-      <div class="stat-info"><h4>R$ 142.500</h4><p>Créditos (Receitas)</p></div>
+      <div class="stat-info"><h4 id="cardCreditos">—</h4><p>Créditos (Receitas)</p></div>
     </div>
     <div class="stat-card">
       <div class="stat-icon red">📉</div>
-      <div class="stat-info"><h4>R$ 98.300</h4><p>Débitos (Custos)</p></div>
+      <div class="stat-info"><h4 id="cardDebitos">—</h4><p>Débitos (Custos)</p></div>
     </div>
     <div class="stat-card">
       <div class="stat-icon blue">💹</div>
-      <div class="stat-info"><h4>R$ 44.200</h4><p>Saldo do Período</p></div>
+      <div class="stat-info"><h4 id="cardSaldo">—</h4><p>Saldo do Período</p></div>
     </div>
     <div class="stat-card">
       <div class="stat-icon yellow">📊</div>
-      <div class="stat-info"><h4>31,0%</h4><p>Margem Líquida</p></div>
+      <div class="stat-info"><h4 id="cardMargem">—</h4><p>Margem Líquida</p></div>
     </div>
   </div>
-  <div class="card">
-    <div class="card-header"><h3>Totalização de Dietas por Clínica</h3></div>
-    <div style="overflow-x:auto">
-      <table>
-        <thead><tr>
-          <th>Clínica</th><th>Dieta</th><th>Desjejum</th><th>Colação</th><th>Almoço</th><th>Merenda</th><th>Jantar</th><th>Ceia</th><th>Total</th>
-        </tr></thead>
-        <tbody>
-          {% for t in totalizacoes %}
-          <tr>
-            <td><strong>{{ t.clinica }}</strong></td>
-            <td><span class="status status-info">{{ t.dieta }}</span></td>
-            <td>{{ t.desjejum }}</td><td>{{ t.colacao }}</td><td>{{ t.almoco }}</td><td>{{ t.merenda }}</td><td>{{ t.jantar }}</td><td>{{ t.ceia }}</td>
-            <td><strong>{{ t.desjejum + t.colacao + t.almoco + t.merenda + t.jantar + t.ceia }}</strong></td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+
+  <div id="abaCustos">
+    <div class="card">
+      <div class="card-header">
+        <h3 id="tituloDetalhe">Totalização de Dietas por Clínica</h3>
+        <span class="subtitle" id="subtituloDetalhe"></span>
+      </div>
+      <div id="corpoDetalhe" style="overflow-x:auto"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><h3>Evolução</h3></div>
+      <div class="custos-evolucao">
+        <canvas id="chartEvolucaoCustos" aria-label="Evolução de refeições"></canvas>
+      </div>
+      <p class="custos-vazio" id="vazioEvolucao" hidden>Nenhum lançamento no período.</p>
     </div>
   </div>
-  <div class="card">
-    <div class="card-header"><h3>📊 Gráfico - Distribuição de Refeições</h3></div>
-    <div class="custos-chart">
-      <div class="custos-pie">
-        <div class="custos-pie-hole">
-          <strong>189</strong>
-          <small>Total</small>
-        </div>
+
+  <div id="abaDietas" class="card" style="display:none">
+    <div class="card-header"><h3>Dietas</h3></div>
+    <div id="corpoDietas" style="overflow-x:auto"></div>
+  </div>
+
+  <div id="abaClinicas" class="card" style="display:none">
+    <div class="card-header"><h3>Clínicas</h3></div>
+    <div id="corpoClinicas" style="overflow-x:auto"></div>
+  </div>
+
+  <div id="abaConsumo" style="display:none">
+    <div class="card">
+      <div class="card-header"><h3>Evolução</h3></div>
+      <div class="custos-evolucao">
+        <canvas id="chartConsumo" aria-label="Evolução do consumo"></canvas>
       </div>
-      <div class="custos-legend">
-        <div class="custos-legend-item"><span style="background:var(--accent)"></span> Desjejum: 16</div>
-        <div class="custos-legend-item"><span style="background:#34d399"></span> Colação: 11</div>
-        <div class="custos-legend-item"><span style="background:#fbbf24"></span> Almoço: 20</div>
-        <div class="custos-legend-item"><span style="background:#f87171"></span> Merenda: 11</div>
-        <div class="custos-legend-item"><span style="background:#60a5fa"></span> Jantar: 17</div>
-        <div class="custos-legend-item"><span style="background:#a78bfa"></span> Ceia: 7</div>
-      </div>
+      <p class="custos-vazio" id="vazioConsumo" hidden>Nenhum lançamento no período.</p>
     </div>
+    <div class="card">
+      <div class="card-header"><h3>Consumo mensal</h3></div>
+      <div id="corpoConsumo" style="overflow-x:auto"></div>
+    </div>
+  </div>
+
+  <div id="abaFaturamento" class="card" style="display:none">
+    <div class="card-header"><h3>Faturamento do mapa</h3></div>
+    <div id="corpoFaturamento" style="overflow-x:auto"></div>
+  </div>
+
+  <div id="abaSuplementos" class="card" style="display:none">
+    <div class="card-header"><h3>Mapa de suplementos</h3></div>
+    <div id="corpoSuplementos" style="overflow-x:auto"></div>
   </div>
 </div>
 </div>
@@ -124,176 +127,507 @@
 .custos-analise .page-header { margin-bottom: 1rem; }
 .custos-analise .page-header h1 { font-size: clamp(1.12rem, 2vw, 1.52rem); }
 .custos-analise .page-header p { font-size: 0.76rem; margin-top: 0.2rem; }
-
 .custos-analise .tabs { gap: 0.4rem; margin-bottom: 1rem; padding-bottom: 0.2rem; }
-.custos-analise .tab {
-  padding: 0.52rem 0.8rem;
-  font-size: 0.74rem;
-  border-radius: 0.4rem;
-}
-
+.custos-analise .tab { padding: 0.52rem 0.8rem; font-size: 0.74rem; border-radius: 0.4rem; }
 .custos-analise .filter-panel { padding: 1rem; margin-bottom: 1rem; }
-.custos-analise .filter-grid {
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-  gap: 0.6rem;
-}
+.custos-analise .filter-grid { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 0.6rem; }
 .custos-analise .form-group { margin-bottom: 0.8rem; }
 .custos-analise .form-label { font-size: 0.72rem; margin-bottom: 0.32rem; }
 .custos-analise .form-control,
 .custos-analise input[type="date"] {
-  padding: 0.6rem;
-  font-size: 0.8rem;
-  border-radius: 0.3rem;
-  min-height: 0;
-  height: auto;
-  line-height: 1.25;
+  padding: 0.6rem; font-size: 0.8rem; border-radius: 0.3rem; min-height: 0; height: auto; line-height: 1.25;
 }
-.custos-analise .form-control:focus,
-.custos-analise input[type="date"]:focus { box-shadow: 0 0 0 2px rgba(27, 79, 156, 0.15); }
-
-.custos-analise .radio-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.28rem;
-}
+.custos-analise .radio-group { display: flex; flex-direction: column; gap: 0.28rem; }
 .custos-analise .radio-item {
-  display: flex;
-  align-items: center;
-  gap: 0.36rem;
-  font-size: 0.74rem;
-  font-weight: 500;
-  margin: 0;
-  line-height: 1.25;
+  display: flex; align-items: center; gap: 0.36rem; font-size: 0.74rem; font-weight: 500; margin: 0; line-height: 1.25;
 }
-.custos-analise input[type="radio"] {
-  width: 0.72rem;
-  height: 0.72rem;
-  margin: 0;
-  flex-shrink: 0;
-}
-
+.custos-analise input[type="radio"] { width: 0.72rem; height: 0.72rem; margin: 0; flex-shrink: 0; }
 .custos-actions { margin-top: 0.6rem; display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .custos-analise .btn { gap: 0.32rem; padding: 0.56rem 1rem; font-size: 0.76rem; border-radius: 0.3rem; }
-
+.custos-nota { margin: 0.7rem 0 0; font-size: 0.72rem; color: var(--gray-600); }
 .custos-analise .card { padding: 1rem; margin-bottom: 0.8rem; }
 .custos-analise .card-header { margin-bottom: 0.8rem; gap: 0.6rem; }
 .custos-analise .card-header h3 { font-size: 0.84rem; }
 .custos-analise .subtitle { font-size: 0.72rem; color: var(--gray-600); }
-
-.custos-analise .stats-grid {
-  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
-  gap: 1rem;
-  margin-bottom: 1.2rem;
-}
-.custos-analise .stat-card {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  padding: 1rem;
-}
+.custos-analise .stats-grid { grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 1rem; margin-bottom: 1.2rem; }
+.custos-analise .stat-card { display: flex; align-items: center; gap: 0.8rem; padding: 1rem; }
 .custos-analise .stat-icon { font-size: 1.44rem; line-height: 1; }
 .custos-analise .stat-info h4 { font-size: 1.12rem; margin: 0; line-height: 1.2; }
 .custos-analise .stat-info p { font-size: 0.72rem; margin: 0.12rem 0 0; color: var(--gray-600); }
-
-.custos-analise table { font-size: 0.8rem; }
-.custos-analise th,
-.custos-analise td {
-  padding: 0.68rem 0.8rem;
-  font-size: 0.76rem;
-}
+.custos-analise table { font-size: 0.8rem; width: 100%; }
+.custos-analise th, .custos-analise td { padding: 0.68rem 0.8rem; font-size: 0.76rem; }
 .custos-analise th { font-size: 0.76rem; padding-top: 0.68rem; padding-bottom: 0.68rem; }
-.custos-analise .status { padding: 0.2rem 0.52rem; font-size: 0.64rem; }
-
-.custos-chart {
-  display: flex;
-  gap: 0.8rem;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-}
-.custos-pie {
-  width: 160px;
-  height: 160px;
-  border-radius: 50%;
-  background: conic-gradient(var(--accent) 0deg 120deg, #34d399 120deg 200deg, #fbbf24 200deg 260deg, #f87171 260deg 300deg, #60a5fa 300deg 340deg, #a78bfa 340deg 360deg);
-  position: relative;
-}
-.custos-pie-hole {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  background: var(--bg-card);
-  border-radius: 50%;
-  width: 80px;
-  height: 80px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-.custos-pie-hole strong { font-size: 14px; }
-.custos-pie-hole small { font-size: 8px; color: var(--text-muted); }
-.custos-legend-item {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0.2rem 0;
-  font-size: 0.74rem;
-}
-.custos-legend-item span {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  display: inline-block;
-  flex-shrink: 0;
-}
+.custos-analise td.num, .custos-analise th.num { text-align: right; white-space: nowrap; }
+.custos-analise tr.total td { font-weight: 700; border-top: 2px solid var(--border-light); }
+.custos-analise .pos { color: var(--success); }
+.custos-analise .neg { color: var(--danger, #b91c1c); }
+.custos-evolucao { position: relative; height: 280px; }
+.custos-vazio { margin: 0.4rem 0 0; font-size: 0.76rem; color: var(--gray-600); }
 </style>
 
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
 var abaRelAtual = 'custos';
+var relatorioAtual = null;
+var chartCustos = null;
+var chartConsumo = null;
+var URL_CUSTOS = {{ url_for('nutricao.api_analise_custos')|tojson }};
+var URL_INICIO = {{ url_for('nutricao.dashboard')|tojson }};
 
-function mudarAbaRel(aba, btn){
+function mudarAbaRel(aba, btn) {
   abaRelAtual = aba;
-  document.querySelectorAll('#mainContent .tab').forEach(function(t){t.classList.remove('active');});
-  if(btn) btn.classList.add('active');
-  document.getElementById('painelCustos').style.display = aba === 'custos' ? '' : 'none';
-  document.getElementById('painelResultados').style.display = 'none';
+  document.querySelectorAll('.custos-analise .tab').forEach(function (t) { t.classList.remove('active'); });
+  if (btn) btn.classList.add('active');
+  document.getElementById('abaCustos').style.display = aba === 'custos' ? '' : 'none';
+  document.getElementById('abaDietas').style.display = aba === 'dietas' ? '' : 'none';
+  document.getElementById('abaClinicas').style.display = aba === 'clinicas' ? '' : 'none';
+  document.getElementById('abaConsumo').style.display = aba === 'consumo' ? '' : 'none';
+  document.getElementById('abaFaturamento').style.display = aba === 'faturamento_mapa' ? '' : 'none';
+  document.getElementById('abaSuplementos').style.display = aba === 'suplementos' ? '' : 'none';
+  if (relatorioAtual) desenharGraficos();
 }
 
-function gerarRelatorio(){
+function esc(valor) {
+  return String(valor == null ? '' : valor).replace(/[&<>"']/g, function (c) {
+    return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+  });
+}
+
+function moeda(valor) {
+  return Number(valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function pct(valor) {
+  return Number(valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+}
+
+function clsSaldo(valor) {
+  return Number(valor || 0) < 0 ? 'neg' : 'pos';
+}
+
+function tabela(colunas, linhas, vazio) {
+  if (!linhas.length) {
+    return '<p class="custos-vazio">' + esc(vazio || 'Nenhum lançamento no período.') + '</p>';
+  }
+  var html = '<table><thead><tr>';
+  colunas.forEach(function (col) {
+    html += '<th' + (col.num ? ' class="num"' : '') + '>' + esc(col.label) + '</th>';
+  });
+  html += '</tr></thead><tbody>';
+  linhas.forEach(function (linha) {
+    html += '<tr' + (linha._total ? ' class="total"' : '') + '>';
+    colunas.forEach(function (col) {
+      var bruto = linha[col.key];
+      var texto = col.moeda ? moeda(bruto) : (col.pct ? pct(bruto) : (bruto == null || bruto === '' ? '—' : bruto));
+      var classe = col.num ? 'num' : '';
+      if (col.saldo) classe += ' ' + clsSaldo(bruto);
+      html += '<td' + (classe ? ' class="' + classe.trim() + '"' : '') + '>' + (col.html ? texto : esc(texto)) + '</td>';
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  return html;
+}
+
+function somar(linhas, chaves) {
+  var acc = {};
+  chaves.forEach(function (k) { acc[k] = 0; });
+  linhas.forEach(function (linha) {
+    chaves.forEach(function (k) { acc[k] += Number(linha[k] || 0); });
+  });
+  return acc;
+}
+
+function colunasRefeicao(iniciais) {
+  return iniciais.concat([
+    { key: 'desjejum', label: 'Desjejum', num: true },
+    { key: 'colacao', label: 'Colação', num: true },
+    { key: 'almoco', label: 'Almoço', num: true },
+    { key: 'merenda', label: 'Merenda', num: true },
+    { key: 'jantar', label: 'Jantar', num: true },
+    { key: 'ceia', label: 'Ceia', num: true },
+    { key: 'total', label: 'Total', num: true },
+    { key: 'receita', label: 'Receita', num: true, moeda: true },
+    { key: 'despesa', label: 'Despesa', num: true, moeda: true },
+    { key: 'saldo', label: 'Saldo', num: true, moeda: true, saldo: true }
+  ]);
+}
+
+function linhaTotalRefeicao(linhas, nome) {
+  var acc = somar(linhas, ['desjejum', 'colacao', 'almoco', 'merenda', 'jantar', 'ceia', 'total', 'receita', 'despesa', 'saldo']);
+  acc._total = true;
+  acc.clinica = nome;
+  acc.dieta = nome;
+  return acc;
+}
+
+function visaoSelecionada() {
+  var el = document.querySelector('input[name="centroCusto"]:checked');
+  return el ? el.value : 'resumido';
+}
+
+function desenharDetalhe() {
+  var rel = relatorioAtual;
+  var visao = visaoSelecionada();
+  var titulo = document.getElementById('tituloDetalhe');
+  var sub = document.getElementById('subtituloDetalhe');
+  var corpo = document.getElementById('corpoDetalhe');
+  if (!rel) {
+    titulo.textContent = 'Totalização de Dietas por Clínica';
+    sub.textContent = '';
+    corpo.innerHTML = '<p class="custos-vazio">Clique em Visualizar para carregar o período.</p>';
+    return;
+  }
+  sub.textContent = rel.data_de_label + ' a ' + rel.data_ate_label;
+  if (visao === 'substituicoes') {
+    titulo.textContent = 'Análise das Substituições';
+    corpo.innerHTML = tabela([
+      { key: 'item', label: 'Item incluído' },
+      { key: 'quantidade', label: 'Qtd', num: true },
+      { key: 'valor', label: 'Valor', num: true, moeda: true },
+      { key: 'custo', label: 'Custo', num: true, moeda: true }
+    ], rel.substituicoes_resumo, 'Nenhuma substituição no período.')
+      + tabela([
+        { key: 'data_label', label: 'Data' },
+        { key: 'clinica', label: 'Clínica' },
+        { key: 'pessoa', label: 'Paciente' },
+        { key: 'refeicao', label: 'Refeição' },
+        { key: 'remover', label: 'Saiu' },
+        { key: 'adicionar', label: 'Entrou' },
+        { key: 'valor', label: 'Valor', num: true, moeda: true },
+        { key: 'custo', label: 'Custo', num: true, moeda: true }
+      ], rel.substituicoes, 'Nenhuma substituição no período.');
+    return;
+  }
+  if (visao === 'faturamento') {
+    titulo.textContent = 'Faturamento Mapa x Realizado';
+    corpo.innerHTML = tabela([
+      { key: 'clinica', label: 'Clínica' },
+      { key: 'mapa', label: 'Mapa', num: true },
+      { key: 'saidas', label: 'Saídas', num: true },
+      { key: 'acompanhantes', label: 'Acomp.', num: true },
+      { key: 'funcionarios', label: 'Func.', num: true },
+      { key: 'sem_preco', label: 'Sem preço', num: true },
+      { key: 'receita', label: 'Receita', num: true, moeda: true },
+      { key: 'despesa', label: 'Despesa', num: true, moeda: true },
+      { key: 'saldo', label: 'Saldo', num: true, moeda: true, saldo: true }
+    ], rel.faturamento_mapa);
+    return;
+  }
+  if (visao === 'riscos') {
+    titulo.textContent = 'Análise de Riscos';
+    corpo.innerHTML = tabela([
+      { key: 'clinica', label: 'Clínica' },
+      { key: 'enteral', label: 'Enteral', num: true },
+      { key: 'formula', label: 'Fórmula', num: true },
+      { key: 'suplemento', label: 'Suplemento', num: true },
+      { key: 'lve', label: 'LVE', num: true },
+      { key: 'liquidas', label: 'Líquidas', num: true },
+      { key: 'quantidade', label: 'Total', num: true },
+      { key: 'receita', label: 'Receita', num: true, moeda: true },
+      { key: 'despesa', label: 'Despesa', num: true, moeda: true }
+    ], rel.riscos, 'Nenhum item de risco no período.');
+    return;
+  }
+  titulo.textContent = 'Totalização de Dietas por Clínica';
+  var linhas = rel.totalizacao.slice();
+  if (linhas.length) linhas.push(linhaTotalRefeicao(linhas, 'TOTAL'));
+  corpo.innerHTML = tabela(colunasRefeicao([
+    { key: 'clinica', label: 'Clínica' },
+    { key: 'dieta', label: 'Dieta' }
+  ]), linhas);
+}
+
+function pintarAbas() {
+  var rel = relatorioAtual;
+  if (!rel) return;
+  var dietas = rel.dietas.slice();
+  if (dietas.length) dietas.push(linhaTotalRefeicao(dietas, 'TOTAL'));
+  document.getElementById('corpoDietas').innerHTML = tabela(
+    colunasRefeicao([{ key: 'dieta', label: 'Dieta' }]), dietas
+  );
+  var clinicas = rel.clinicas.slice();
+  if (clinicas.length) {
+    var acc = somar(clinicas, ['receita', 'despesa', 'saldo', 'refeicoes', 'saidas']);
+    acc._total = true;
+    acc.clinica = 'TOTAL';
+    acc.margem = acc.receita > 0 ? ((acc.receita - acc.despesa) / acc.receita * 100) : 0;
+    clinicas.push(acc);
+  }
+  document.getElementById('corpoClinicas').innerHTML = tabela([
+    { key: 'clinica', label: 'Centro de Custo' },
+    { key: 'refeicoes', label: 'Refeições', num: true },
+    { key: 'saidas', label: 'Saídas', num: true },
+    { key: 'receita', label: 'Receitas', num: true, moeda: true },
+    { key: 'despesa', label: 'Despesas', num: true, moeda: true },
+    { key: 'saldo', label: 'Saldo', num: true, moeda: true, saldo: true },
+    { key: 'margem', label: '% Margem', num: true, pct: true }
+  ], clinicas);
+  document.getElementById('corpoConsumo').innerHTML = tabela([
+    { key: 'periodo', label: 'Mês' },
+    { key: 'pacientes', label: 'Pacientes', num: true },
+    { key: 'acompanhantes', label: 'Acompanhantes', num: true },
+    { key: 'funcionarios', label: 'Funcionários', num: true },
+    { key: 'saidas', label: 'Saídas', num: true },
+    { key: 'receita', label: 'Receita', num: true, moeda: true },
+    { key: 'despesa', label: 'Despesa', num: true, moeda: true }
+  ], rel.consumo);
+  document.getElementById('corpoFaturamento').innerHTML = tabela([
+    { key: 'clinica', label: 'Clínica' },
+    { key: 'mapa', label: 'Mapa pacientes', num: true },
+    { key: 'saidas', label: 'Saídas', num: true },
+    { key: 'acompanhantes', label: 'Acompanhantes', num: true },
+    { key: 'funcionarios', label: 'Funcionários', num: true },
+    { key: 'sem_preco', label: 'Sem preço', num: true },
+    { key: 'receita', label: 'Faturado', num: true, moeda: true },
+    { key: 'despesa', label: 'Custo', num: true, moeda: true },
+    { key: 'saldo', label: 'Saldo', num: true, moeda: true, saldo: true }
+  ], rel.faturamento_mapa);
+  document.getElementById('corpoSuplementos').innerHTML = tabela([
+    { key: 'tipo', label: 'Tipo' },
+    { key: 'item', label: 'Item' },
+    { key: 'quantidade', label: 'Qtd', num: true },
+    { key: 'receita', label: 'Receita', num: true, moeda: true },
+    { key: 'despesa', label: 'Custo estoque', num: true, moeda: true }
+  ], rel.suplementos, 'Nenhum suplemento, enteral, fórmula, LVE ou extra no período.');
+  desenharDetalhe();
+}
+
+function graficoLinha(existente, canvas, labels, series) {
+  if (existente) existente.destroy();
+  if (!canvas || !window.Chart) return null;
+  return new Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: labels || [],
+      datasets: series.map(function (s) {
+        return {
+          label: s.label,
+          data: s.data,
+          borderColor: s.color,
+          backgroundColor: s.color,
+          borderWidth: 2.5,
+          tension: 0.35,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          fill: false
+        };
+      })
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          position: 'top',
+          align: 'start',
+          labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 8, color: '#334155', font: { size: 11, weight: '600' } }
+        }
+      },
+      scales: {
+        x: { ticks: { maxRotation: 0, color: '#64748b', font: { size: 11 }, maxTicksLimit: 12 }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { precision: 0, color: '#94a3b8', font: { size: 11 } }, grid: { color: 'rgba(148, 163, 184, 0.25)' } }
+      }
+    }
+  });
+}
+
+function serieVazia(valores) {
+  return !valores || !valores.some(function (n) { return Number(n) > 0; });
+}
+
+function desenharGraficos() {
+  var rel = relatorioAtual;
+  var evo = (rel && rel.evolucao) || { labels: [], pacientes: [], extras: [] };
+  var cons = (rel && rel.consumo_evolucao) || { labels: [], refeicoes: [], saidas: [] };
+  var vazioEvo = serieVazia(evo.pacientes) && serieVazia(evo.extras);
+  var vazioCons = serieVazia(cons.refeicoes) && serieVazia(cons.saidas);
+  document.getElementById('vazioEvolucao').hidden = !vazioEvo;
+  document.getElementById('vazioConsumo').hidden = !vazioCons;
+  var canvasCustos = document.getElementById('chartEvolucaoCustos');
+  var canvasConsumo = document.getElementById('chartConsumo');
+  canvasCustos.parentElement.style.display = vazioEvo ? 'none' : '';
+  canvasConsumo.parentElement.style.display = vazioCons ? 'none' : '';
+  var custosVisivel = document.getElementById('abaCustos').style.display !== 'none';
+  var consumoVisivel = document.getElementById('abaConsumo').style.display !== 'none';
+  if (custosVisivel && !vazioEvo) {
+    chartCustos = graficoLinha(chartCustos, canvasCustos, evo.labels, [
+      { label: 'Pacientes', data: evo.pacientes, color: '#1D4E89' },
+      { label: 'Acompanhantes e funcionários', data: evo.extras, color: '#1ABC9C' }
+    ]);
+  } else if (chartCustos) {
+    chartCustos.destroy();
+    chartCustos = null;
+  }
+  if (consumoVisivel && !vazioCons) {
+    chartConsumo = graficoLinha(chartConsumo, canvasConsumo, cons.labels, [
+      { label: 'Refeições', data: cons.refeicoes, color: '#1D4E89' },
+      { label: 'Saídas', data: cons.saidas, color: '#1ABC9C' }
+    ]);
+  } else if (chartConsumo) {
+    chartConsumo.destroy();
+    chartConsumo = null;
+  }
+}
+
+function aplicarRelatorio(rel) {
+  relatorioAtual = rel;
+  var cards = rel.cards || {};
+  document.getElementById('cardCreditos').textContent = moeda(cards.creditos);
+  document.getElementById('cardDebitos').textContent = moeda(cards.debitos);
+  document.getElementById('cardSaldo').textContent = moeda(cards.saldo);
+  document.getElementById('cardMargem').textContent = pct(cards.margem);
+  var fontes = (rel.fontes || []).map(function (f) {
+    return f.fonte + ': ' + f.quantidade;
+  }).join(' · ');
+  document.getElementById('statusRelatorio').textContent =
+    'Período ' + rel.data_de_label + ' a ' + rel.data_ate_label
+    + ' · Refeições ' + (cards.refeicoes || 0)
+    + ' · Saídas ' + (cards.saidas || 0)
+    + (cards.sem_preco ? ' · Sem preço ' + cards.sem_preco : '')
+    + (fontes ? ' · ' + fontes : '')
+    + (rel.aviso ? ' · ' + rel.aviso : '');
+  pintarAbas();
+  desenharGraficos();
+}
+
+function gerarRelatorio() {
   var inicio = document.getElementById('filtroDataInicio').value;
   var fim = document.getElementById('filtroDataFim').value;
-  var centroCusto = document.querySelector('input[name="centroCusto"]:checked');
   var ordenar = document.querySelector('input[name="ordenarPor"]:checked');
-  var centroLabel = centroCusto ? centroCusto.parentElement.textContent.trim() : 'Todos';
-  var ordenarLabel = ordenar ? ordenar.parentElement.textContent.trim() : 'Nome';
-
-  document.getElementById('tituloRelatorio').textContent = 'Relatório: ' + centroLabel;
-  document.getElementById('subtituloRelatorio').textContent = 'Ordenado por: ' + ordenarLabel + ' | Período: ' + (inicio||'...') + ' a ' + (fim||'...');
-
-  document.getElementById('conteudoRelatorio').innerHTML = [
-    '<table><thead><tr><th>Centro de Custo</th><th>Receitas</th><th>Despesas</th><th>Saldo</th><th>% Margem</th></tr></thead><tbody>',
-    '<tr><td><strong>Cl\u00ednica M\u00e9dica</strong></td><td>R$ 52.300</td><td>R$ 36.100</td><td style="color:var(--success)">R$ 16.200</td><td>31,0%</td></tr>',
-    '<tr><td><strong>CTI</strong></td><td>R$ 38.700</td><td>R$ 28.200</td><td style="color:var(--success)">R$ 10.500</td><td>27,1%</td></tr>',
-    '<tr><td><strong>Oncologia</strong></td><td>R$ 31.500</td><td>R$ 22.800</td><td style="color:var(--success)">R$ 8.700</td><td>27,6%</td></tr>',
-    '<tr><td><strong>Maternidade</strong></td><td>R$ 20.000</td><td>R$ 11.200</td><td style="color:var(--success)">R$ 8.800</td><td>44,0%</td></tr>',
-    '<tr style="border-top:2px solid var(--border-light);font-weight:700"><td>TOTAL</td><td>R$ 142.500</td><td>R$ 98.300</td><td style="color:var(--success)">R$ 44.200</td><td>31,0%</td></tr>',
-    '</tbody></table>'
-  ].join('');
-
-  document.getElementById('painelCustos').style.display = 'none';
-  document.getElementById('painelResultados').style.display = '';
+  var btn = document.getElementById('btnVisualizar');
+  btn.disabled = true;
+  var url = URL_CUSTOS + '?data_de=' + encodeURIComponent(inicio || '')
+    + '&data_ate=' + encodeURIComponent(fim || '')
+    + '&ordenar=' + encodeURIComponent(ordenar ? ordenar.value : 'nome');
+  fetch(url, { headers: { 'Accept': 'application/json' } })
+    .then(function (resp) {
+      if (!resp.ok) throw new Error('Falha ao carregar a análise');
+      return resp.json();
+    })
+    .then(function (rel) {
+      aplicarRelatorio(rel);
+      if (rel.aviso) showToast(rel.aviso, 'info');
+    })
+    .catch(function () {
+      showToast('Não foi possível carregar a análise de custos', 'error');
+    })
+    .finally(function () { btn.disabled = false; });
 }
 
-function exportarRelatorio(){
-  showToast('Relat\u00f3rio exportado em PDF (simulado)','info');
+function csvCampo(valor) {
+  var texto = String(valor == null ? '' : valor);
+  if (/[;"\n]/.test(texto)) return '"' + texto.replace(/"/g, '""') + '"';
+  return texto;
 }
 
-function fecharRelatorio(){
-  document.getElementById('painelResultados').style.display = 'none';
-  document.getElementById('painelCustos').style.display = '';
+function exportarRelatorio() {
+  if (!relatorioAtual) {
+    showToast('Visualize o período antes de exportar', 'info');
+    return;
+  }
+  var rel = relatorioAtual;
+  var linhas = [[ 'Análise de custos' ], [ 'Período', rel.data_de_label, rel.data_ate_label ], []];
+  function bloco(titulo, colunas, dados) {
+    linhas.push([titulo]);
+    linhas.push(colunas.map(function (c) { return c.label; }));
+    dados.forEach(function (row) {
+      linhas.push(colunas.map(function (c) { return row[c.key]; }));
+    });
+    linhas.push([]);
+  }
+  if (abaRelAtual === 'dietas') {
+    bloco('Dietas', colunasRefeicao([{ key: 'dieta', label: 'Dieta' }]), rel.dietas);
+  } else if (abaRelAtual === 'clinicas') {
+    bloco('Clínicas', [
+      { key: 'clinica', label: 'Centro de Custo' },
+      { key: 'receita', label: 'Receitas' },
+      { key: 'despesa', label: 'Despesas' },
+      { key: 'saldo', label: 'Saldo' },
+      { key: 'margem', label: 'Margem' }
+    ], rel.clinicas);
+  } else if (abaRelAtual === 'consumo') {
+    bloco('Consumo mensal', [
+      { key: 'periodo', label: 'Mês' },
+      { key: 'pacientes', label: 'Pacientes' },
+      { key: 'acompanhantes', label: 'Acompanhantes' },
+      { key: 'funcionarios', label: 'Funcionários' },
+      { key: 'saidas', label: 'Saídas' },
+      { key: 'receita', label: 'Receita' },
+      { key: 'despesa', label: 'Despesa' }
+    ], rel.consumo);
+  } else if (abaRelAtual === 'faturamento_mapa') {
+    bloco('Faturamento x mapa', [
+      { key: 'clinica', label: 'Clínica' },
+      { key: 'mapa', label: 'Mapa' },
+      { key: 'saidas', label: 'Saídas' },
+      { key: 'acompanhantes', label: 'Acompanhantes' },
+      { key: 'funcionarios', label: 'Funcionários' },
+      { key: 'receita', label: 'Faturado' },
+      { key: 'despesa', label: 'Custo' }
+    ], rel.faturamento_mapa);
+  } else if (abaRelAtual === 'suplementos') {
+    bloco('Suplementos', [
+      { key: 'tipo', label: 'Tipo' },
+      { key: 'item', label: 'Item' },
+      { key: 'quantidade', label: 'Qtd' },
+      { key: 'receita', label: 'Receita' },
+      { key: 'despesa', label: 'Custo' }
+    ], rel.suplementos);
+  } else if (visaoSelecionada() === 'substituicoes') {
+    bloco('Substituições', [
+      { key: 'data_label', label: 'Data' },
+      { key: 'clinica', label: 'Clínica' },
+      { key: 'pessoa', label: 'Paciente' },
+      { key: 'refeicao', label: 'Refeição' },
+      { key: 'remover', label: 'Saiu' },
+      { key: 'adicionar', label: 'Entrou' },
+      { key: 'valor', label: 'Valor' },
+      { key: 'custo', label: 'Custo' }
+    ], rel.substituicoes);
+  } else if (visaoSelecionada() === 'riscos') {
+    bloco('Riscos', [
+      { key: 'clinica', label: 'Clínica' },
+      { key: 'enteral', label: 'Enteral' },
+      { key: 'formula', label: 'Fórmula' },
+      { key: 'suplemento', label: 'Suplemento' },
+      { key: 'lve', label: 'LVE' },
+      { key: 'liquidas', label: 'Líquidas' },
+      { key: 'receita', label: 'Receita' },
+      { key: 'despesa', label: 'Despesa' }
+    ], rel.riscos);
+  } else {
+    bloco('Totalização', colunasRefeicao([
+      { key: 'clinica', label: 'Clínica' },
+      { key: 'dieta', label: 'Dieta' }
+    ]), rel.totalizacao);
+  }
+  var csv = '\ufeff' + linhas.map(function (linha) {
+    return linha.map(csvCampo).join(';');
+  }).join('\r\n');
+  var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'analise_custos.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
+
+function fecharRelatorio() {
+  window.location.href = URL_INICIO;
+}
+
+document.querySelectorAll('input[name="centroCusto"], input[name="ordenarPor"]').forEach(function (el) {
+  el.addEventListener('change', function () {
+    if (!relatorioAtual) return;
+    if (el.name === 'ordenarPor') gerarRelatorio();
+    else desenharDetalhe();
+  });
+});
+
+desenharDetalhe();
+gerarRelatorio();
 </script>
 {% endblock %}
