@@ -21,10 +21,11 @@
     </div>
     <div class="form-group" style="flex:1;min-width:220px;">
       <label class="form-label" for="fMapa">Paciente</label>
-      <select class="form-control" id="fMapa" name="mapa_id" onchange="this.form.submit()">
+      <select class="form-control" id="fMapa" name="mapa_id" data-sg-search data-sg-rich onchange="this.form.submit()">
         <option value="">Selecione</option>
         {% for o in opcoes %}
-        <option value="{{ o.mapa_id }}" {% if ctx and ctx.mapa_id == o.mapa_id %}selected{% endif %}>{{ o.rotulo }} — {{ o.clinica }}</option>
+        {% set local = [o.clinica, o.enfermaria, o.leito]|map('trim')|select|join(', ') %}
+        <option value="{{ o.mapa_id }}" data-nome="{{ o.nome }}" {% if local %}data-local="{{ local }}"{% endif %} {% if ctx and ctx.mapa_id == o.mapa_id %}selected{% endif %}>{{ o.nome }}{% if local %} ({{ local }}){% endif %}</option>
         {% endfor %}
       </select>
     </div>

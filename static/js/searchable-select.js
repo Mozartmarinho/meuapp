@@ -124,6 +124,62 @@
             return option ? optionLabel(option) : '';
         }
 
+        function optionParts(option) {
+            if (!option || !option.getAttribute) return null;
+            var nome = option.getAttribute('data-nome');
+            if (!nome) return null;
+            return { nome: nome, local: option.getAttribute('data-local') || '' };
+        }
+
+        function fillRich(parent, parts) {
+            parent.textContent = '';
+            var nomeEl = document.createElement('span');
+            nomeEl.className = 'sg-combo-nome';
+            nomeEl.textContent = parts.nome;
+            parent.appendChild(nomeEl);
+            if (parts.local) {
+                var localEl = document.createElement('span');
+                localEl.className = 'sg-combo-local';
+                localEl.textContent = ' (' + parts.local + ')';
+                parent.appendChild(localEl);
+            }
+        }
+
+        var face = null;
+        if (select.dataset.sgRich != null) {
+            face = document.createElement('span');
+            face.className = 'sg-combo-face';
+            face.hidden = true;
+            face.style.fontSize = cs.fontSize;
+            face.style.fontFamily = cs.fontFamily;
+            face.style.lineHeight = cs.lineHeight;
+            face.style.padding = cs.padding;
+            face.style.paddingRight = '1.75rem';
+            face.style.borderRadius = cs.borderRadius;
+            wrap.appendChild(face);
+        }
+
+        function hideFace() {
+            if (!face) return;
+            face.hidden = true;
+            input.classList.remove('sg-combo-input-rich');
+        }
+
+        function showFace() {
+            if (!face || document.activeElement === input) {
+                hideFace();
+                return;
+            }
+            var parts = optionParts(select.options[select.selectedIndex]);
+            if (!parts) {
+                hideFace();
+                return;
+            }
+            fillRich(face, parts);
+            face.hidden = false;
+            input.classList.add('sg-combo-input-rich');
+        }
+
         function syncDisabled() {
             input.disabled = !!select.disabled;
             wrap.classList.toggle('is-disabled', !!select.disabled);
@@ -209,7 +265,9 @@
                 row.className = 'sg-combo-opt';
                 if (option.index === select.selectedIndex) row.classList.add('is-current');
                 if (option.disabled) row.disabled = true;
-                row.textContent = optionLabel(option) || '—';
+                var parts = optionParts(option);
+                if (parts) fillRich(row, parts);
+                else row.textContent = optionLabel(option) || '—';
                 row.setAttribute('role', 'option');
                 row.addEventListener('mousedown', function (event) {
                     event.preventDefault();
@@ -269,6 +327,7 @@
 
         function restoreLabel() {
             input.value = currentLabel();
+            showFace();
         }
 
         var api = {
@@ -279,6 +338,7 @@
 
         input.addEventListener('focus', function () {
             if (input.disabled) return;
+            hideFace();
             moved = false;
             openList('');
             input.select();

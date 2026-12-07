@@ -1,117 +1,273 @@
 {% extends "base_nutricao.html" %}
 {% block content %}
-<div class="fat-page">
-<div class="page-header">
-  <h1>Relatórios do Faturamento</h1>
-  <p>Espelho e totais de refeições por clínica e período</p>
-</div>
+{% include "nutricao_impressao_estilo.html" %}
+<div class="imp-gen fat-gen">
+  <div class="page-header">
+    <h1>Relatórios do Faturamento</h1>
+    <p>Espelho e totais de refeições por clínica e período</p>
+  </div>
 
-<div class="card fat-panel">
-  <fieldset class="fat-box">
-    <legend>Período</legend>
-    <div class="fat-periodo">
-      <div class="form-group" style="margin:0">
-        <label class="form-label" for="fDe">De:</label>
+  <section class="imp-card">
+    <header class="imp-card-head">
+      <h2>Período</h2>
+      <div class="imp-mini-actions">
+        <button type="button" onclick="periodoHoje()">Hoje</button>
+        <button type="button" onclick="periodoMes()">Este mês</button>
+      </div>
+    </header>
+    <div class="imp-grid">
+      <div class="imp-field">
+        <label class="imp-label" for="fDe">De</label>
         <input class="form-control" type="date" id="fDe" value="{{ data_padrao }}">
       </div>
-      <div class="form-group" style="margin:0">
-        <label class="form-label" for="fAte">Até:</label>
+      <div class="imp-field">
+        <label class="imp-label" for="fAte">Até</label>
         <input class="form-control" type="date" id="fAte" value="{{ data_padrao }}">
       </div>
     </div>
-  </fieldset>
+  </section>
 
-  <fieldset class="fat-box">
-    <legend>Tipo de relatório</legend>
-    <div class="fat-tipos">
-      <label><input type="radio" name="tipo" value="espelho_1" checked> Espelho do faturamento - 1ª página</label>
-      <label><input type="radio" name="tipo" value="espelho_2"> Espelho do faturamento - 2ª página</label>
-      <label><input type="radio" name="tipo" value="total_sem_correcao"> Total de refeições (sem correção)</label>
-      <label><input type="radio" name="tipo" value="total_refeicoes"> Total de refeições</label>
-      <label><input type="radio" name="tipo" value="total_formulas"> Total de fórmulas infantis e enterais</label>
-      <label><input type="radio" name="tipo" value="total_complementares"> Total de refeições complementares</label>
+  <section class="imp-card">
+    <header class="imp-card-head">
+      <h2>Tipo de relatório</h2>
+      <span>O que será impresso ou exportado</span>
+    </header>
+    <div class="fat-tipos" role="radiogroup" aria-label="Tipo de relatório">
+      <label>
+        <input type="radio" name="tipo" value="espelho_1" checked>
+        <span class="fat-mark" aria-hidden="true"></span>
+        <span class="fat-txt">
+          <strong>Espelho do faturamento — 1ª página</strong>
+          <small>Quantidade por clínica, dia e horário</small>
+        </span>
+      </label>
+      <label>
+        <input type="radio" name="tipo" value="espelho_2">
+        <span class="fat-mark" aria-hidden="true"></span>
+        <span class="fat-txt">
+          <strong>Espelho do faturamento — 2ª página</strong>
+          <small>Somente clínicas com movimento no período</small>
+        </span>
+      </label>
+      <label>
+        <input type="radio" name="tipo" value="total_sem_correcao">
+        <span class="fat-mark" aria-hidden="true"></span>
+        <span class="fat-txt">
+          <strong>Total de refeições (sem correção)</strong>
+          <small>Quadro por clínica e dia, com total geral</small>
+        </span>
+      </label>
+      <label>
+        <input type="radio" name="tipo" value="total_refeicoes">
+        <span class="fat-mark" aria-hidden="true"></span>
+        <span class="fat-txt">
+          <strong>Total de refeições</strong>
+          <small>Quadro por clínica e dia, com total geral</small>
+        </span>
+      </label>
+      <label>
+        <input type="radio" name="tipo" value="total_formulas">
+        <span class="fat-mark" aria-hidden="true"></span>
+        <span class="fat-txt">
+          <strong>Total de fórmulas infantis e enterais</strong>
+          <small>Itens e quantidades do período</small>
+        </span>
+      </label>
+      <label>
+        <input type="radio" name="tipo" value="total_complementares">
+        <span class="fat-mark" aria-hidden="true"></span>
+        <span class="fat-txt">
+          <strong>Total de refeições complementares</strong>
+          <small>Extras, suplementos e LVE</small>
+        </span>
+      </label>
     </div>
-  </fieldset>
+  </section>
 
-  <fieldset class="fat-box">
-    <legend>Opções</legend>
-    <div class="fat-ops">
-      <label><input type="checkbox" id="fSintetico"> Relatório sintético</label>
-    </div>
-  </fieldset>
+  <section class="imp-card" id="boxSintetico">
+    <header class="imp-card-head">
+      <h2>Opções</h2>
+      <span id="sintHint">Soma os dias e mostra um total por clínica</span>
+    </header>
+    <label class="fat-switch">
+      <input type="checkbox" id="fSintetico">
+      <span class="fat-switch-ui" aria-hidden="true"></span>
+      <span class="fat-txt">
+        <strong>Relatório sintético</strong>
+        <small>Disponível no espelho do faturamento</small>
+      </span>
+    </label>
+  </section>
 
-  <div class="fat-actions">
-    <button type="button" class="btn btn-primary" onclick="exportar()">
-      <i class="fas fa-file-excel"></i> Exportar
-    </button>
+  <div class="imp-actions">
     <button type="button" class="btn btn-primary" onclick="imprimir()">
       <i class="fas fa-print"></i> Imprimir
     </button>
+    <button type="button" class="btn btn-secondary" onclick="exportar()">
+      <i class="fas fa-file-excel"></i> Exportar
+    </button>
     <button type="button" class="btn btn-ghost" onclick="location.href='{{ url_for('nutricao.dashboard') }}'">
-      <i class="fas fa-times"></i> Fechar
+      Fechar
     </button>
   </div>
 </div>
-</div>
 
 <style>
-.fat-page .page-header { margin-bottom: 1rem; }
-.fat-page .page-header h1 { font-size: clamp(1.12rem, 2vw, 1.52rem); }
-.fat-page .page-header p { font-size: 0.76rem; margin-top: 0.2rem; }
-.fat-page .btn { gap: 0.32rem; padding: 0.56rem 1rem; font-size: 0.76rem; border-radius: 0.3rem; }
-.fat-page .btn-ghost { padding: 0.28rem 0.4rem; }
-.fat-page .form-label { font-size: 0.72rem; margin-bottom: 0.32rem; }
-.fat-page .form-control {
-  padding: 0.6rem;
-  font-size: 0.8rem;
-  border-radius: 0.3rem;
-  min-height: 0;
-  height: auto;
-  line-height: 1.25;
+.fat-tipos { display: flex; flex-direction: column; gap: 0.45rem; }
+@media (min-width: 760px) {
+  .fat-tipos { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
+  .fat-tipos label { align-items: flex-start; }
+  .fat-mark { margin-top: 0.15rem; }
 }
-.fat-page .form-control:focus { box-shadow: 0 0 0 2px rgba(27, 79, 156, 0.15); }
-.fat-page input[type="radio"],
-.fat-page input[type="checkbox"] { width: 0.72rem; height: 0.72rem; margin: 0; flex-shrink: 0; }
-.fat-panel { padding: 0.88rem 1rem 1.12rem; max-width: 512px; }
-.fat-box {
-  border:1px solid #dbe3ee; border-radius:6px; padding:0.68rem 0.8rem 0.8rem;
-  margin:0 0 0.72rem; background:#f8fafc;
+.fat-tipos label, .fat-switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  border: 1px solid #d7e1ee;
+  background: #f8fafc;
+  color: #1e293b;
+  border-radius: 12px;
+  padding: 0.7rem 0.85rem;
+  cursor: pointer;
+  transition: border-color .15s, background .15s, box-shadow .15s;
 }
-.fat-box legend { font-size:0.68rem; font-weight:700; color:#334155; padding:0 0.32rem; }
-.fat-periodo { display:flex; flex-wrap:wrap; gap:0.68rem; }
-.fat-periodo .form-control { min-width:128px; }
-.fat-tipos { display:flex; flex-direction:column; gap:0.36rem; }
-.fat-tipos label, .fat-ops label {
-  display:flex; align-items:center; gap:0.36rem;
-  font-size:0.74rem; color:#334155; margin:0;
+.fat-tipos input, .fat-switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
 }
-.fat-ops { display:flex; flex-direction:column; gap:0.36rem; }
-.fat-actions { display:flex; flex-wrap:wrap; gap:0.44rem; margin-top:0.28rem; }
+.fat-tipos label:hover, .fat-switch:hover { border-color: #1b4f9c; }
+.fat-tipos label:has(input:checked) {
+  background: #f4f8fd;
+  border-color: #1b4f9c;
+  box-shadow: 0 4px 14px rgba(27, 79, 156, 0.12);
+}
+.fat-tipos label:focus-within, .fat-switch:focus-within {
+  outline: 2px solid rgba(27, 79, 156, 0.35);
+  outline-offset: 2px;
+}
+.fat-mark {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #94a3b8;
+  background: #fff;
+}
+.fat-tipos label:has(input:checked) .fat-mark {
+  border-color: #1b4f9c;
+  box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 8px #1b4f9c;
+}
+.fat-txt { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.fat-txt strong { font-size: 0.84rem; font-weight: 700; color: #0d2b5c; }
+.fat-txt small { font-size: 0.74rem; font-weight: 500; color: #64748b; line-height: 1.35; }
+.fat-switch-ui {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  position: relative;
+  transition: background .15s;
+}
+.fat-switch-ui::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.18);
+  transition: transform .15s;
+}
+.fat-switch:has(input:checked) {
+  background: #f4f8fd;
+  border-color: #1b4f9c;
+}
+.fat-switch:has(input:checked) .fat-switch-ui { background: #1b4f9c; }
+.fat-switch:has(input:checked) .fat-switch-ui::after { transform: translateX(16px); }
+#boxSintetico.is-off .fat-switch {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+#boxSintetico.is-off .fat-switch:hover { border-color: #d7e1ee; }
 </style>
 
 <script>
+function isoData(d){
+  const z = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+}
+
+function periodoHoje(){
+  const hoje = isoData(new Date());
+  document.getElementById('fDe').value = hoje;
+  document.getElementById('fAte').value = hoje;
+}
+
+function periodoMes(){
+  const n = new Date();
+  document.getElementById('fDe').value = isoData(new Date(n.getFullYear(), n.getMonth(), 1));
+  document.getElementById('fAte').value = isoData(new Date(n.getFullYear(), n.getMonth() + 1, 0));
+}
+
+function tipoAtual(){
+  return document.querySelector('input[name="tipo"]:checked')?.value || 'espelho_1';
+}
+
+function syncSintetico(){
+  const espelho = tipoAtual().startsWith('espelho');
+  const box = document.getElementById('boxSintetico');
+  const cb = document.getElementById('fSintetico');
+  box.classList.toggle('is-off', !espelho);
+  cb.disabled = !espelho;
+  document.getElementById('sintHint').textContent = espelho
+    ? 'Soma os dias e mostra um total por clínica'
+    : 'Disponível só no espelho do faturamento';
+}
+
 function params(){
-  const qs = new URLSearchParams({
+  const sintetico = document.getElementById('fSintetico');
+  return new URLSearchParams({
     data_de: document.getElementById('fDe').value,
     data_ate: document.getElementById('fAte').value,
-    tipo: document.querySelector('input[name="tipo"]:checked')?.value || 'espelho_1',
-    sintetico: document.getElementById('fSintetico').checked ? '1' : '0'
+    tipo: tipoAtual(),
+    sintetico: sintetico.checked && !sintetico.disabled ? '1' : '0'
   });
-  return qs;
+}
+
+function validarPeriodo(){
+  const de = document.getElementById('fDe').value;
+  const ate = document.getElementById('fAte').value;
+  if (!de || !ate){
+    showToast('Informe o período', 'error');
+    return false;
+  }
+  if (ate < de){
+    showToast('A data final não pode ser menor que a inicial', 'error');
+    return false;
+  }
+  return true;
 }
 
 function imprimir(){
-  const de = document.getElementById('fDe').value;
-  const ate = document.getElementById('fAte').value;
-  if (!de || !ate){ showToast('Informe o período','error'); return; }
+  if (!validarPeriodo()) return;
   window.open('/nutricao/faturamento/imprimir?' + params().toString(), '_blank');
 }
 
 function exportar(){
-  const de = document.getElementById('fDe').value;
-  const ate = document.getElementById('fAte').value;
-  if (!de || !ate){ showToast('Informe o período','error'); return; }
+  if (!validarPeriodo()) return;
   window.location.href = '/nutricao/faturamento/exportar?' + params().toString();
 }
+
+document.querySelectorAll('input[name="tipo"]').forEach(el => {
+  el.addEventListener('change', syncSintetico);
+});
+syncSintetico();
 </script>
 {% endblock %}

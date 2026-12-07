@@ -45,11 +45,43 @@
     top: 1px;
     right: 1px;
     bottom: 1px;
+    z-index: 2;
     width: 1.6rem;
     border: 0;
     background: transparent;
     cursor: pointer;
     padding: 0;
+}
+
+.sg-combo-face {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: block;
+    box-sizing: border-box;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    background: transparent;
+    color: #111;
+}
+
+.sg-combo-face[hidden] {
+    display: none !important;
+}
+
+.sg-combo-input.sg-combo-input-rich {
+    color: transparent !important;
+    -webkit-text-fill-color: transparent;
+}
+
+.sg-combo-nome {
+    color: #111;
+}
+
+.sg-combo-local {
+    color: #1b4f9c;
 }
 
 .sg-combo.is-disabled .sg-combo-btn {
