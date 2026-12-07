@@ -3548,23 +3548,28 @@ def _ler_layouts_etiqueta(row):
     return _normalizar_layouts_etiqueta(bruto or {})
 
 
-def layout_etiqueta_impressao(modelo_id):
-    """Campos gravados do modelo. None mantém o desenho fixo da impressão."""
-    layouts = _ler_layouts_etiqueta(_config_uma_do_cliente())
-    mid = str(modelo_id or '').strip()
-    if mid not in layouts:
-        return None
-    campos = layouts[mid].get('campos') or []
-    if not campos:
-        return []
+def _campos_para_impressao(campos):
     saida = []
-    for campo in campos:
+    for campo in campos or []:
         if campo.get('oculto'):
             continue
         item = dict(campo)
         item['estilo_css'] = _css_campo_etiqueta(campo)
         saida.append(item)
     return saida
+
+
+def layout_etiqueta_impressao(modelo_id):
+    """Desenho da Configuração da etiqueta para este modelo.
+
+    Sem gravação, usa o mesmo desenho sugerido que a tela mostra.
+    Lista vazia (campos apagados e gravados) imprime a etiqueta em branco.
+    """
+    layouts = _ler_layouts_etiqueta(_config_uma_do_cliente())
+    mid = str(modelo_id or '').strip()
+    if mid in layouts:
+        return _campos_para_impressao(layouts[mid].get('campos') or [])
+    return _campos_para_impressao(layout_etiqueta_padrao())
 
 
 _ESCALA_ETIQUETA_MIN = 60
@@ -9193,8 +9198,14 @@ def _pack_modelo_etiqueta(m):
     }
     packed.update(geom)
     packed['posicoes'] = _posicoes_etiquetas(geom, cols, rows)
-    packed['desloc_x'] = DESLOC_IMPRESSAO_ETIQUETA['x']
-    packed['desloc_y'] = DESLOC_IMPRESSAO_ETIQUETA['y']
+    # O desloco calibra a folha Pimaco. No rolo a etiqueta já é a página;
+    # deslocar cortaria o desenho gravado na configuração.
+    if page == 'custom':
+        packed['desloc_x'] = 0
+        packed['desloc_y'] = 0
+    else:
+        packed['desloc_x'] = DESLOC_IMPRESSAO_ETIQUETA['x']
+        packed['desloc_y'] = DESLOC_IMPRESSAO_ETIQUETA['y']
     return packed
 
 

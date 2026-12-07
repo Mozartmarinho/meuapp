@@ -169,7 +169,10 @@ class ConfigUmaTest(unittest.TestCase):
         self.assertIn('text-transform:uppercase', css)
         self.assertIn('text-decoration-line:underline line-through', css)
         self.assertIn('Aptos', css)
-        self.assertIsNone(layout_etiqueta_impressao('pimaco_6180'))
+        sugerido = layout_etiqueta_impressao('pimaco_6180')
+        self.assertEqual(sugerido[0]['campo'], 'clinica')
+        self.assertIn('text-transform:uppercase', sugerido[0]['estilo_css'])
+        self.assertIn('position:absolute', sugerido[0]['estilo_css'])
         de_novo = config_uma_dict()
         self.assertEqual(de_novo['layout_etiquetas']['pimaco_6080']['campos'][0]['fonte'], 'Aptos')
 

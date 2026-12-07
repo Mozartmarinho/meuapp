@@ -267,48 +267,11 @@
       {% for eti in pagina %}
         {% set pos = r.modelo.posicoes[loop.index0] %}
         {% if eti %}
-        <div class="label{% if r.layout is not none %} livre{% endif %}" style="top: {{ pos.top }}mm; left: {{ pos.left }}mm;">
+        <div class="label livre" style="top: {{ pos.top }}mm; left: {{ pos.left }}mm;">
           {% if usar_corpo %}<div class="label-corpo" style="--f: {{ r.escala_css }};">{% endif %}
-          {% if r.layout is not none %}
-            {% for c in r.layout %}
-            <div class="eti-campo" style="{{ c.estilo_css }}">{{ c.prefixo }}{% if c.campo != 'texto' %}{{ eti[c.campo] }}{% endif %}</div>
-            {% endfor %}
-          {% else %}
-          <div class="row">
-            <span class="esq clinica">{{ (eti.clinica or eti.setor)|upper }}</span>
-            <span class="dir miudo">{{ eti.linha1_dir }}</span>
-          </div>
-          <div class="row">
-            <span class="esq miudo">{{ eti.linha1_esq }}</span>
-            <span class="dir miudo">
-              {% if eti.data_hora %}<div>{{ eti.data_hora }}</div>{% endif %}
-              {% if eti.dn %}<div>DN: {{ eti.dn }}</div>{% endif %}
-            </span>
-          </div>
-          <div class="rule"></div>
-          <div class="grade">
-            <span>
-              {% if eti.prontuario %}<span class="par"><span class="lbl">Matr:</span><span class="matr">{{ eti.prontuario }}</span></span>{% endif %}
-            </span>
-            <span class="par nome-cell"><span class="lbl">Paciente</span><span class="nome">{{ eti.nome|upper }}</span></span>
-          </div>
-          <div class="grade">
-            <span class="par"><span class="lbl">I=</span><span class="valor">{{ eti.linha1_esq.split('-')[0]|upper }}</span></span>
-            <span>
-              {% if r.incluir_enfermaria and eti.enfermaria %}
-              <span class="par"><span class="lbl">Enfermaria:</span><span class="valor">{{ eti.enfermaria|upper }}</span></span>
-              {% endif %}
-            </span>
-            <span>
-              {% if eti.leito %}<span class="par"><span class="lbl">Leito</span><span class="valor">{{ eti.leito }}</span></span>{% endif %}
-            </span>
-          </div>
-          <div class="grade">
-            <span class="lbl">T=</span>
-            <span class="valor dieta">{{ eti.dieta|upper }}</span>
-          </div>
-          {% if eti.obs %}<div class="obs"><span class="lbl">Obs:</span> {{ eti.obs }}</div>{% endif %}
-          {% endif %}
+          {% for c in r.layout %}
+          <div class="eti-campo" style="{{ c.estilo_css }}">{{ c.prefixo }}{% if c.campo != 'texto' %}{{ eti[c.campo] }}{% endif %}</div>
+          {% endfor %}
           {% if r.analise_nutricional and eti.nutri %}
           <div class="nutri">
             <div class="nutri-top">
