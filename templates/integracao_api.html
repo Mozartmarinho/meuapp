@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}Integração (API) - Sistemas São Geraldo{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>Integração (API)</h1>
+    <p>Comunicação com a manutenção do MeuSGS. Aqui ficam os dados enviados e os dados que voltaram, para auditoria.</p>
+</div>
+
+<div class="card" style="padding:16px 18px;margin-bottom:16px">
+    <p style="margin:0 0 8px">Obra e Elétrica seguem para o outro sistema sem técnico. O envio leva OS, o que precisa fazer, foto e a data (na primeira linha do serviço, porque a API não tem campo de data). A volta traz a OS do MeuSGS, a data da execução, a foto e quem fez o serviço.</p>
+    <p style="margin:0 0 8px">Chave: <strong>{{ 'configurada' if chave_ok else 'não configurada' }}</strong>. Segredo do aviso: <strong>{{ 'configurado' if segredo_ok else 'não configurado' }}</strong>.</p>
+    <p style="margin:0">Endereço para o MeuSGS avisar sozinho (recusado, concluído ou cancelado): <strong>{{ url_aviso }}</strong></p>
+</div>
+
+<form class="toolbar" method="get" action="{{ url_for('main.integracao_api_pagina') }}" style="margin-bottom:12px">
+    <input class="form-control" name="q" value="{{ busca }}" placeholder="OS, OS do MeuSGS, setor ou quem executou" style="max-width:360px;display:inline-block">
+    <select class="form-control" name="situacao" style="max-width:220px;display:inline-block">
+        <option value="">Todas as situações</option>
+        <option value="falha_envio" {% if situacao == 'falha_envio' %}selected{% endif %}>Falha no envio</option>
+        {% for chave, rotulo in situacoes.items() %}
+        <option value="{{ chave }}" {% if situacao == chave %}selected{% endif %}>{{ rotulo }}</option>
+        {% endfor %}
+    </select>
+    <button class="btn btn-primary btn-sm" type="submit">Filtrar</button>
+    <button class="btn btn-secondary btn-sm" type="button" id="btnConsultarPendentes">Consultar pendentes</button>
+</form>
+<p id="integracaoAviso" class="at-hint" hidden></p>
+
+<div class="card">
+    <div class="table-scroll">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>OS</th>
+                    <th>Setor</th>
+                    <th>Enviado</th>
+                    <th>Situação</th>
+                    <th>OS MeuSGS</th>
+                    <th>Executado por</th>
+                    <th>Data execução</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in linhas %}
+                {% set row = item.row %}
+                <tr>
+                    <td>
+                        {% if row.chamado_id %}
+                        <a href="{{ url_for('main.listar_chamados', atender=row.chamado_id) }}">{{ row.numero_os }}</a>
+                        {% else %}
+                        {{ row.numero_os }}
+                        {% endif %}
+                    </td>
+                    <td>{{ row.setor }}</td>
+                    <td>{{ item.enviado_em or '—' }}</td>
+                    <td>{{ item.situacao_rotulo }}{% if row.duplicado %} (já existia){% endif %}</td>
+                    <td>{{ row.os_sgs or '—' }}</td>
+                    <td>{{ row.executado_por or '—' }}</td>
+                    <td>{{ item.concluido_em or '—' }}</td>
+                    <td>
+                        <button type="button" class="btn btn-secondary btn-sm" data-consultar="{{ row.id }}">Consultar</button>
+                        {% if not row.envio_ok %}
+                        <button type="button" class="btn btn-secondary btn-sm" data-reenviar="{{ row.id }}">Reenviar</button>
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td colspan="8">
+                        <details>
+                            <summary>Auditoria deste envio</summary>
+                            <p><strong>Data informada:</strong> {{ item.data_atendimento or '—' }}
+                            {% if row.solicitante %} · <strong>Solicitante:</strong> {{ row.solicitante }}{% endif %}
+                            {% if row.mesa %} · <strong>Mesa:</strong> {{ row.mesa }}{% endif %}
+                            {% if row.recebido_em_sgs %} · <strong>Recebido no MeuSGS:</strong> {{ row.recebido_em_sgs }}{% endif %}
+                            </p>
+                            {% if row.envio_erro %}<p><strong>Erro do envio:</strong> {{ row.envio_erro }}</p>{% endif %}
+                            {% if row.recusa_motivo %}<p><strong>Motivo da recusa:</strong> {{ row.recusa_motivo }}</p>{% endif %}
+                            <p><strong>O que precisa fazer</strong></p>
+                            <pre style="white-space:pre-wrap">{{ row.servico or '—' }}</pre>
+                            {% if row.o_que_foi_feito %}<p><strong>O que foi feito:</strong> {{ row.o_que_foi_feito }}</p>{% endif %}
+                            {% if row.como_foi_feito %}<p><strong>Como foi feito:</strong> {{ row.como_foi_feito }}</p>{% endif %}
+                            <p><strong>Fotos enviadas</strong></p>
+                            <ul>
+                                {% for foto in item.fotos_envio %}
+                                <li>
+                                    {% if foto.caminho %}<a href="{{ url_for('static', filename=foto.caminho) }}" target="_blank" rel="noopener">{{ foto.nome }}</a>{% else %}{{ foto.nome }}{% endif %}
+                                    {% if foto.enviada %} — enviada{% elif foto.erro %} — {{ foto.erro }}{% endif %}
+                                </li>
+                                {% else %}
+                                <li>Nenhuma foto.</li>
+                                {% endfor %}
+                            </ul>
+                            <p><strong>Fotos do serviço (retorno)</strong></p>
+                            <ul>
+                                {% for foto in item.fotos_retorno %}
+                                <li>
+                                    {% if foto.caminho %}
+                                    <a href="{{ url_for('static', filename=foto.caminho) }}" target="_blank" rel="noopener">{{ foto.nome or 'foto' }}</a>
+                                    {% else %}
+                                    {{ foto.nome or 'foto' }}
+                                    {% endif %}
+                                    {% if foto.descricao %} — {{ foto.descricao }}{% endif %}
+                                    {% if foto.erro %} — {{ foto.erro }}{% endif %}
+                                </li>
+                                {% else %}
+                                <li>Ainda sem foto de retorno.</li>
+                                {% endfor %}
+                            </ul>
+                            <p><strong>Comunicação</strong></p>
+                            <ul>
+                                {% for ev in item.eventos %}
+                                <li>{{ ev.criado_em.strftime('%d/%m/%Y %H:%M') if ev.criado_em else '' }} — {{ ev.direcao }} / {{ ev.origem }} — {{ ev.situacao or ev.evento or ('ok' if ev.sucesso else 'falha') }}{% if ev.erro %} — {{ ev.erro }}{% endif %}</li>
+                                {% else %}
+                                <li>Sem eventos.</li>
+                                {% endfor %}
+                            </ul>
+                        </details>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8">Nenhum envio registrado.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+<script>
+(function () {
+    var aviso = document.getElementById('integracaoAviso');
+    function mostrar(texto) {
+        aviso.hidden = false;
+        aviso.textContent = texto;
+    }
+    function post(url) {
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        }).then(function (r) {
+            return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+        });
+    }
+    document.getElementById('btnConsultarPendentes').addEventListener('click', function () {
+        post('{{ url_for("main.integracao_api_consultar_pendentes") }}').then(function (res) {
+            if (!res.ok) {
+                mostrar((res.data && res.data.message) || 'Falha ao consultar.');
+                return;
+            }
+            var erros = (res.data.erros || []).join(' ');
+            mostrar('Consultados: ' + (res.data.consultados || 0) + (erros ? '. ' + erros : '.'));
+            if ((res.data.consultados || 0) > 0) window.location.reload();
+        }).catch(function () { mostrar('Falha ao consultar.'); });
+    });
+    document.querySelectorAll('[data-consultar]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            post('/integracao-api/' + btn.getAttribute('data-consultar') + '/consultar').then(function (res) {
+                if (!res.ok) {
+                    mostrar((res.data && res.data.message) || 'Falha ao consultar.');
+                    return;
+                }
+                window.location.reload();
+            }).catch(function () { mostrar('Falha ao consultar.'); });
+        });
+    });
+    document.querySelectorAll('[data-reenviar]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            post('/integracao-api/' + btn.getAttribute('data-reenviar') + '/reenviar').then(function (res) {
+                if (!res.ok) {
+                    mostrar((res.data && res.data.message) || 'Falha ao reenviar.');
+                    return;
+                }
+                window.location.reload();
+            }).catch(function () { mostrar('Falha ao reenviar.'); });
+        });
+    });
+})();
+</script>
+{% endblock %}

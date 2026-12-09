@@ -313,6 +313,7 @@
                             <option value="{{ setor }}">{{ setor }}</option>
                             {% endfor %}
                         </select>
+                        <span class="at-hint" id="atSetorApiHint" hidden>Obra e Elétrica não precisam de técnico. A OS, o que precisa fazer, a foto e a data seguem para a integração.</span>
                     </div>
                     <div class="form-group">
                         <label for="at_instrucoes">O que precisa fazer</label>
@@ -1415,7 +1416,24 @@ body.modal-open { overflow: hidden; }
         }
         const boxFin = document.getElementById('atFinalizarComoBox');
         if (boxFin) boxFin.hidden = !!podeDevolver;
+        const hintApi = document.getElementById('atSetorApiHint');
+        const api = !peca && setorIntegracao(document.getElementById('at_setor').value);
+        if (hintApi) hintApi.hidden = !api;
+        if (api) {
+            const selTecApi = document.getElementById('at_tecnico');
+            if (selTecApi) selTecApi.value = '';
+            btnEncaminhar.innerHTML = '<i class="fas fa-share"></i> Encaminhar para integração';
+        }
         sincronizarReagendamento();
+    }
+
+    function foldSetor(valor) {
+        return (valor || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    }
+
+    function setorIntegracao(valor) {
+        const chave = foldSetor(valor);
+        return chave === 'obra' || chave === 'eletrica' || chave === 'eletrico';
     }
 
     function preencher(data) {
@@ -1649,6 +1667,7 @@ body.modal-open { overflow: hidden; }
     });
     const selTecnicoAt = document.getElementById('at_tecnico');
     if (selTecnicoAt) selTecnicoAt.addEventListener('change', atualizarAcoes);
+    document.getElementById('at_setor').addEventListener('change', atualizarAcoes);
     document.getElementById('at_status').addEventListener('change', function () {
         document.getElementById('at_aguardar_peca').checked = this.value === 'Aguardar peça';
         atualizarAcoes();

@@ -167,6 +167,14 @@
                 </a>
             </li>
             {% endif %}
+            {% if usuario_atual and usuario_atual.tem_menu('chamados', 'integracao_api') %}
+            <li>
+                <a href="{{ url_for('main.integracao_api_pagina') }}" class="{% if request.endpoint == 'main.integracao_api_pagina' %}active{% endif %}" title="Integração (API)">
+                    <i class="fas fa-plug menu-icon"></i>
+                    <span class="menu-label">Integração (API)</span>
+                </a>
+            </li>
+            {% endif %}
             {% if usuario_atual and usuario_atual.tem_menu('chamados', 'acesso_remoto') %}
             <li>
                 <a href="{{ url_for('main.acesso_remoto_pagina') }}" class="{% if request.endpoint in ('main.acesso_remoto_pagina', 'main.acesso_remoto_sessao') %}active{% endif %}" title="Acesso remoto">

@@ -26,6 +26,7 @@ SISTEMAS = {
             ('agenda', 'Agenda'),
             ('conhecimentos', 'Conhecimentos'),
             ('automacoes', 'Automações'),
+            ('integracao_api', 'Integração (API)'),
             ('acesso_remoto', 'Acesso remoto'),
             ('whatsapp_mensagem', 'Conf. Mensagem WhatsApp'),
             ('auditoria', 'Auditoria'),

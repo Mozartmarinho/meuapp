@@ -3795,7 +3795,11 @@ def atender_chamado(id):
             aviso_usuario = Usuario.query.get(credito_id) or user
 
     tecnico_dest = (request.form.get('tecnico_destino_id') or '').strip()
+    from integracao_manutencao import setor_vai_integracao
+    setor_api = setor_vai_integracao(setor) if acao == 'encaminhar' and not aguardar_peca else ''
     encaminhou_tecnico = False
+    if setor_api:
+        tecnico_dest = ''
     if acao == 'encaminhar' and tecnico_dest and not aguardar_peca:
         try:
             de_setor, nome_tecnico_destino = _atribuir_chamado_a_tecnico(
@@ -4037,6 +4041,19 @@ def atender_chamado(id):
             msg += ' O solicitante foi avisado.'
         elif chamado.status == STATUS_REAGENDADO:
             msg += ' O aviso ao solicitante não foi enviado.'
+    if acao == 'encaminhar' and setor_api:
+        try:
+            from integracao_manutencao import enviar_encaminhamento
+            aviso_api = enviar_encaminhamento(chamado, user, atendimento)
+        except Exception as exc:
+            aviso_api = {'ok': False, 'erro': str(exc)}
+        if aviso_api.get('ok'):
+            if aviso_api.get('duplicado'):
+                msg += ' A OS já estava na integração. A situação foi atualizada.'
+            else:
+                msg += ' Enviado à integração (MeuSGS).'
+        else:
+            msg += ' Não foi enviado à integração: %s' % (aviso_api.get('erro') or 'falha')
     return jsonify({
         'ok': True,
         'success': True,
@@ -6777,4 +6794,7 @@ def api_chamados_whatsapp_inbound():
 
 from acesso_remoto_routes import registrar_rotas_acesso_remoto
 registrar_rotas_acesso_remoto(main, _CHAMADOS_ENDPOINT_MENUS)
+
+from integracao_manutencao_routes import registrar_rotas_integracao
+registrar_rotas_integracao(main, _CHAMADOS_ENDPOINT_MENUS)
 
