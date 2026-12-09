@@ -22,11 +22,13 @@
     </div>
     <div class="toolbar-actions" style="display:flex;gap:0.4rem;align-items:center;margin-left:auto">
       <label class="form-label" style="margin:0">Estoque</label>
-      <select class="form-control" id="selEstoque" style="width:auto;min-width:9rem" onchange="trocarEstoque()">
+      <select class="form-control" id="selEstoque" style="width:auto;min-width:16rem;max-width:24rem" onchange="trocarEstoque()">
         {% for e in estoques %}
         <option value="{{ e.id }}" {% if estoque_id == e.id %}selected{% endif %}>{{ e.nome }}</option>
         {% endfor %}
       </select>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="novoEstoque()" title="Cadastrar estoque"><i class="fas fa-plus"></i></button>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="renomearEstoque()" title="Alterar nome do estoque"><i class="fas fa-pen"></i></button>
       <button class="btn btn-secondary" type="button" onclick="abrirModalGrupos()">Grupos</button>
       <button class="btn btn-primary" type="button" onclick="abrirModalProduto()">+ Novo Produto</button>
     </div>
@@ -469,6 +471,51 @@ function esc(s){
 function trocarEstoque(){
   const id = document.getElementById('selEstoque').value;
   window.location.href = '/nutricao/estoque?estoque_id=' + encodeURIComponent(id);
+}
+function nomeEstoqueAtual(){
+  const id = document.getElementById('selEstoque')?.value;
+  const item = (ESTOQUES || []).find(e => String(e.id) === String(id));
+  return item ? item.nome : '';
+}
+function abrirNomeEstoque(titulo, valor, aoGravar){
+  abrirModal(titulo, `<div class="form-group"><label class="form-label">Nome do estoque *</label><input class="form-control" id="f-est-nome" maxlength="80" value="${esc(valor || '')}"></div>`, 'Gravar', aoGravar);
+  const btn = document.getElementById('modalConfirmBtn');
+  if (btn) btn.innerHTML = '<i class="fas fa-save"></i> Gravar';
+  setTimeout(() => document.getElementById('f-est-nome')?.focus(), 40);
+}
+function novoEstoque(){
+  abrirNomeEstoque('Cadastrar estoque', '', gravarNovoEstoque);
+}
+function renomearEstoque(){
+  const id = document.getElementById('selEstoque')?.value;
+  if (!id){ showToast('Selecione um estoque','error'); return; }
+  abrirNomeEstoque('Alterar nome do estoque', nomeEstoqueAtual(), () => gravarNomeEstoque(id));
+}
+async function gravarNovoEstoque(){
+  const nome = (document.getElementById('f-est-nome')?.value || '').trim();
+  if (!nome){ showToast('Informe o nome do estoque','error'); return; }
+  const r = await fetch('/nutricao/api/estoques', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ nome: nome, ativo: true })
+  });
+  const j = await r.json();
+  if (!r.ok || j.ok === false){ showToast((j && j.error) || 'Falha ao cadastrar','error'); return; }
+  showToast('Estoque cadastrado','success');
+  fecharModal();
+  location.href = '/nutricao/estoque?estoque_id=' + encodeURIComponent(j.id);
+}
+async function gravarNomeEstoque(id){
+  const nome = (document.getElementById('f-est-nome')?.value || '').trim();
+  if (!nome){ showToast('Informe o nome do estoque','error'); return; }
+  const r = await fetch('/nutricao/api/estoques/' + id, {
+    method: 'PUT', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ nome: nome })
+  });
+  const j = await r.json();
+  if (!r.ok || j.ok === false){ showToast((j && j.error) || 'Falha ao alterar','error'); return; }
+  showToast('Nome do estoque alterado','success');
+  fecharModal();
+  location.href = '/nutricao/estoque?estoque_id=' + encodeURIComponent(id);
 }
 function mudarAbaEst(aba, btn){
   document.querySelectorAll('#mainContent .tabs .tab').forEach(function(t){ t.classList.remove('active'); });

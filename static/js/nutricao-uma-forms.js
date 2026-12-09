@@ -16,7 +16,7 @@ var UMA_TITULOS = {
 };
 
 var UMA_NOME = {
-  extras: { key: 'extra', label: 'Prato' },
+  extras: { key: 'extra', label: 'Produto' },
   suplementos: { key: 'suplemento', label: 'Suplemento' },
   enteral: { key: 'dieta', label: 'Dieta' },
   formula: { key: 'formula', label: 'Fórmula Infantil' },
@@ -308,7 +308,7 @@ function umaDesbloquear(){
 function umaLocConfig(){
   const aba = umaForm.abaId;
   if (aba === 'extras'){
-    return { titulo: 'Localizar Prato', dica: 'Digite o prato a localizar:', tipo: 'prato', simples: true };
+    return { titulo: 'Localizar produto', dica: 'Digite o produto a localizar:', modo: 'produto', quant: true };
   }
   if (aba === 'suplementos'){
     return { titulo: 'Localizar Suplemento', dica: 'Digite o texto a localizar:', tipo: 'suplemento', quant: true, manipulado: false };
@@ -401,8 +401,13 @@ async function umaBuscarLoc(){
       const j = await r.json();
       umaCache.produtos = Array.isArray(j) ? j : [];
     }
-    umaLoc.itens = umaCache.produtos.map(function(p){
-      return { nome: p.descricao || p.codigo || '', quantidade: p.quantidade || 0 };
+    umaLoc.itens = umaCache.produtos.filter(function(p){ return p.ativo !== false; }).map(function(p){
+      return {
+        id: p.id,
+        nome: p.descricao || p.codigo || '',
+        quantidade: p.quantidade || 0,
+        unidade: p.unidade || ''
+      };
     });
   } else {
     const r = await fetch(umaQueryLoc());
@@ -440,6 +445,18 @@ function umaEscolherLoc(){
   if (!umaLoc || umaLoc.sel < 0) return;
   const item = (umaLoc.visiveis || [])[umaLoc.sel];
   if (!item) return;
+  if (umaLoc.modo === 'produto' && umaForm && umaForm.abaId === 'extras'){
+    const meta = UMA_NOME.extras;
+    umaForm.draft[meta.key] = item.nome || '';
+    umaForm.draft.produto_id = item.id || '';
+    if (item.unidade){
+      umaForm.draft.unid = item.unidade;
+      umaForm.draft.unidade = item.unidade;
+    }
+    umaFecharLoc();
+    umaMontarForm();
+    return;
+  }
   if (umaLoc.modo === 'produto'){
     const inp = document.getElementById('umaViaProduto');
     if (inp) inp.value = item.nome || '';

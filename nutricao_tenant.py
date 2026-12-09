@@ -4,6 +4,7 @@ from __future__ import annotations
 from flask import g, has_request_context, session
 
 HFB_NOME = 'HOSPITAL FEDERAL DE BONSUCESSO'
+HFI_NOME = 'HOSPITAL FEDERAL DE IPANEMA'
 
 # Root nutrição tables that carry cliente_id directly
 NUTRICAO_CLIENTE_TABLES = (
@@ -59,6 +60,33 @@ def ensure_cliente_hfb():
             changed = True
         if changed:
             db.session.flush()
+    return cli
+
+
+def ensure_cliente_nutricao(nome):
+    """Cria ou reativa um hospital com nutrição habilitada."""
+    from models import db, Cliente
+
+    nome = (nome or '').strip()
+    if not nome:
+        raise ValueError('Nome do hospital é obrigatório')
+    cli = Cliente.query.filter(Cliente.nome.ilike(nome)).first()
+    if not cli:
+        cli = Cliente(
+            nome=nome.upper()[:100],
+            ativo=True,
+            habilitado_chamados=True,
+            habilitado_nutricao=True,
+        )
+        db.session.add(cli)
+        db.session.flush()
+        return cli
+    if not getattr(cli, 'habilitado_nutricao', False):
+        cli.habilitado_nutricao = True
+        db.session.flush()
+    if not cli.ativo:
+        cli.ativo = True
+        db.session.flush()
     return cli
 
 

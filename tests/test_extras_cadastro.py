@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cadastro de extras: nome, valor e ativo aparecem na lista de Adicionar extra."""
+"""Saída de extra usa produto. Não há cadastro separado de extra."""
 import os
 import sys
 import unittest
@@ -29,13 +29,14 @@ class ExtrasCadastroTest(unittest.TestCase):
         db.drop_all()
         cls.ctx.pop()
 
-    def test_menu_e_campo_adicionar_extra(self):
-        html = self.client.get('/nutricao/extras').get_data(as_text=True)
-        self.assertIn('Cadastro de Extras', html)
-        self.assertIn('(adicionar Extra)', html)
-        self.assertIn('menu-extra-tag', html)
-        self.assertIn('Ativo — aparece em extras', html)
-        self.assertIn('id="fValor"', html)
+    def test_menu_de_extra_nao_existe_e_aponta_para_produtos(self):
+        html = self.client.get('/nutricao/produtos').get_data(as_text=True)
+        self.assertIn('Cadastro de produtos', html)
+        self.assertNotIn('(adicionar Extra)', html)
+        self.assertNotIn('menu-extra-tag', html)
+        redir = self.client.get('/nutricao/extras', follow_redirects=True)
+        self.assertEqual(redir.status_code, 200)
+        self.assertIn('Cadastro de produtos', redir.get_data(as_text=True))
 
     def test_ativo_aparece_inativo_nao(self):
         r1 = self.client.post('/nutricao/api/extras', json={

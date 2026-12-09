@@ -39,13 +39,15 @@ from nutricao_seed_nutricional import ALIMENTOS_SEED, NUTRIENTES_PADRAO
 from nutricao_seed_pratos_liquidos import PRATOS_LIQUIDOS_SEED
 from nutricao_seed_uma import VIAS_ADMINISTRACAO_SEED, itens_uma_seed
 from nutricao_seed_produtos import (
-    ESTOQUES_SEED, UNIDADES_SEED, GRUPOS_PRODUTO_SEED, PRODUTOS_SEED,
+    UNIDADES_SEED, GRUPOS_PRODUTO_SEED, PRODUTOS_SEED,
 )
 from nutricao_seed_fornecedores import FORNECEDORES_SEED, ESTADOS_BR
 from nutricao_seed_etiquetas import ETIQUETAS_SEED
 from nutricao_tenant import (
     apply_cliente_filter,
     ensure_cliente_hfb,
+    ensure_cliente_nutricao,
+    current_cliente,
     current_cliente_id,
     write_cliente_id,
 )
@@ -3904,13 +3906,182 @@ def nomes_grupo_tema_cardapio(tema, variantes_prato=False):
     return nomes
 
 
+def nome_estoque_hospital(cliente):
+    """Nome do estoque principal: o próprio hospital da unidade logada."""
+    nome = (getattr(cliente, 'nome', None) or '').strip().upper()
+    return nome[:80]
+
+
+def alinhar_estoque_hospital(cliente):
+    """Garante o estoque com o nome do hospital.
+
+    MATRIZ (nome legado) passa a ser o nome da unidade. Outros estoques,
+    como o lactário, permanecem. Retorna (estoque, alterou).
+    """
+    if cliente is None:
+        return None, False
+    nome = nome_estoque_hospital(cliente)
+    if not nome:
+        return None, False
+    rows = (
+        NutEstoqueLocal.query.filter_by(cliente_id=cliente.id)
+        .order_by(NutEstoqueLocal.id)
+        .all()
+    )
+    alvo = next((r for r in rows if (r.nome or '').strip().upper() == nome), None)
+    if alvo:
+        if not alvo.ativo:
+            alvo.ativo = True
+            return alvo, True
+        return alvo, False
+    matriz = next((r for r in rows if (r.nome or '').strip().upper() == 'MATRIZ'), None)
+    if matriz:
+        matriz.nome = nome
+        matriz.ativo = True
+        return matriz, True
+    if rows:
+        return rows[0], False
+    row = NutEstoqueLocal(nome=nome, ativo=True, cliente_id=cliente.id)
+    db.session.add(row)
+    db.session.flush()
+    return row, True
+
+
+def id_estoque_padrao(estoques):
+    """Id do estoque aberto na tela: o do hospital logado, senão o primeiro."""
+    if not estoques:
+        return None
+    nome = nome_estoque_hospital(current_cliente())
+    if nome:
+        hit = next((e for e in estoques if (e.get('nome') or '').upper() == nome), None)
+        if hit:
+            return hit['id']
+    hit = next((e for e in estoques if (e.get('nome') or '').upper() == 'MATRIZ'), None)
+    return (hit or estoques[0])['id']
+
+
 def estoque_padrao_produto():
     q = _q(NutEstoqueLocal)
+    nome = nome_estoque_hospital(current_cliente())
+    if nome:
+        do_hospital = q.filter(db.func.upper(NutEstoqueLocal.nome) == nome).first()
+        if do_hospital:
+            return do_hospital
     matriz = q.filter(db.func.upper(NutEstoqueLocal.nome) == 'MATRIZ').first()
     if matriz:
         return matriz
     ativo = q.filter_by(ativo=True).order_by(NutEstoqueLocal.id).first()
     return ativo or q.order_by(NutEstoqueLocal.id).first()
+
+
+def copiar_cadastro_estoque_produtos(origem_nome, destino_nome):
+    """Copia estoque, unidades, grupos e produtos de um hospital para outro.
+
+    Só o cadastro. A quantidade em estoque fica zerada no destino: saldo,
+    movimentação e paciente não se misturam entre unidades.
+    """
+    from models import Cliente
+
+    origem = Cliente.query.filter(Cliente.nome.ilike((origem_nome or '').strip())).first()
+    if not origem:
+        raise ValueError('Hospital de origem não encontrado')
+    destino = ensure_cliente_nutricao(destino_nome)
+    if origem.id == destino.id:
+        raise ValueError('Origem e destino são o mesmo hospital')
+
+    alinhar_estoque_hospital(origem)
+    nome_origem = nome_estoque_hospital(origem)
+    nome_destino = nome_estoque_hospital(destino)
+
+    for unidade in NutUnidadeMedida.query.filter_by(cliente_id=origem.id).all():
+        codigo = (unidade.codigo or '').strip().upper()
+        if not codigo:
+            continue
+        if NutUnidadeMedida.query.filter_by(cliente_id=destino.id, codigo=codigo).first():
+            continue
+        db.session.add(NutUnidadeMedida(
+            cliente_id=destino.id,
+            codigo=codigo,
+            descricao=unidade.descricao,
+            unid_conversao=unidade.unid_conversao,
+            valor_conversao=unidade.valor_conversao or 0,
+            flag_nutrientes=bool(unidade.flag_nutrientes),
+            flag_uma=bool(unidade.flag_uma),
+            flag_estoque=bool(unidade.flag_estoque),
+            flag_pratos=bool(unidade.flag_pratos),
+            ativo=bool(unidade.ativo),
+        ))
+
+    grupos = {}
+    for grupo in NutGrupoProduto.query.filter_by(cliente_id=origem.id).all():
+        nome = (grupo.nome or '').strip().upper()
+        if not nome:
+            continue
+        row = NutGrupoProduto.query.filter_by(cliente_id=destino.id, nome=nome).first()
+        if not row:
+            row = NutGrupoProduto(nome=nome, ativo=bool(grupo.ativo), cliente_id=destino.id)
+            db.session.add(row)
+            db.session.flush()
+        grupos[grupo.id] = row.id
+
+    estoques = {}
+    for estoque in NutEstoqueLocal.query.filter_by(cliente_id=origem.id).all():
+        bruto = (estoque.nome or '').strip().upper()
+        nome = nome_destino if bruto in ('MATRIZ', nome_origem) else bruto
+        if not nome:
+            continue
+        row = NutEstoqueLocal.query.filter_by(cliente_id=destino.id, nome=nome).first()
+        if not row:
+            row = NutEstoqueLocal(nome=nome[:80], ativo=bool(estoque.ativo), cliente_id=destino.id)
+            db.session.add(row)
+            db.session.flush()
+        estoques[estoque.id] = row.id
+
+    copiados = 0
+    ja_existiam = 0
+    for produto in NutProduto.query.filter_by(cliente_id=origem.id).all():
+        estoque_id = estoques.get(produto.estoque_id)
+        grupo_id = grupos.get(produto.grupo_id)
+        codigo = (produto.codigo or '').strip().upper()
+        if not estoque_id or not grupo_id or not codigo:
+            continue
+        existe = NutProduto.query.filter_by(
+            cliente_id=destino.id, estoque_id=estoque_id, codigo=codigo,
+        ).first()
+        if existe:
+            ja_existiam += 1
+            continue
+        db.session.add(NutProduto(
+            cliente_id=destino.id,
+            estoque_id=estoque_id,
+            grupo_id=grupo_id,
+            codigo=codigo,
+            descricao=(produto.descricao or '').strip().upper(),
+            quantidade=0,
+            unidade=(produto.unidade or 'UN').strip().upper() or 'UN',
+            preco_medio=produto.preco_medio or 0,
+            ult_preco=produto.ult_preco or 0,
+            quant_min=produto.quant_min or 0,
+            quant_max=produto.quant_max or 0,
+            quant_liq=produto.quant_liq or 0,
+            un_liq=(produto.un_liq or 'NC').strip().upper() or 'NC',
+            fc=bool(produto.fc),
+            formula=bool(produto.formula),
+            ativo=bool(produto.ativo),
+        ))
+        copiados += 1
+
+    db.session.commit()
+    return {
+        'origem_id': origem.id,
+        'destino_id': destino.id,
+        'destino': destino.nome,
+        'estoque': nome_destino,
+        'produtos_copiados': copiados,
+        'produtos_ja_existiam': ja_existiam,
+        'estoques': len(estoques),
+        'grupos': len(grupos),
+    }
 
 
 def garantir_grupo_produto_tema(tema):
@@ -4079,10 +4250,16 @@ def criar_produto_tema_cardapio(nome, tema, tipo=None):
 
 
 def _seed_produtos():
-    cid = ensure_cliente_hfb().id
-    for nome in ESTOQUES_SEED:
-        if not NutEstoqueLocal.query.filter_by(nome=nome, cliente_id=cid).first():
-            db.session.add(NutEstoqueLocal(nome=nome, ativo=True, cliente_id=cid))
+    cli = ensure_cliente_hfb()
+    cid = cli.id
+    if not NutEstoqueLocal.query.filter_by(cliente_id=cid).first():
+        db.session.add(NutEstoqueLocal(
+            nome=nome_estoque_hospital(cli) or 'MATRIZ',
+            ativo=True,
+            cliente_id=cid,
+        ))
+    else:
+        alinhar_estoque_hospital(cli)
     for item in UNIDADES_SEED:
         codigo = (item[0] or '').strip().upper()
         if not codigo:

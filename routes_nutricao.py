@@ -34,6 +34,7 @@ from nutricao_tenant import (
     apply_cliente_filter,
     usuario_ve_todos_clientes,
     label_cliente_nutricao,
+    current_cliente,
 )
 from nutricao_service import (
     seed_nutricao,
@@ -102,6 +103,8 @@ from nutricao_service import (
     remover_opcao_uma,
     list_extras,
     list_estoques,
+    alinhar_estoque_hospital,
+    id_estoque_padrao,
     list_unidades,
     list_grupos_produto,
     list_produtos,
@@ -3715,12 +3718,8 @@ def _extra_from_payload(d, row=None):
 
 @nutricao.route('/nutricao/extras')
 def extras():
-    seed_nutricao()
-    return render_template(
-        'nutricao_extras.html',
-        extras=list_extras(somente_ativos=False),
-        **active('cadastro_extras')
-    )
+    """Saída de extra usa o cadastro de produtos. Não há cadastro separado."""
+    return redirect(url_for('nutricao.produtos'))
 
 
 @nutricao.route('/nutricao/api/extras', methods=['GET', 'POST'])
@@ -3818,14 +3817,20 @@ def _produto_from_payload(d, row=None):
     return row
 
 
+def _estoques_da_unidade():
+    seed_nutricao()
+    _estoque, mudou = alinhar_estoque_hospital(current_cliente())
+    if mudou:
+        db.session.commit()
+    return list_estoques(somente_ativos=False)
+
+
 @nutricao.route('/nutricao/produtos')
 def produtos():
-    seed_nutricao()
-    estoques = list_estoques(somente_ativos=False)
+    estoques = _estoques_da_unidade()
     estoque_id = request.args.get('estoque_id', type=int)
-    if not estoque_id and estoques:
-        matriz = next((e for e in estoques if e['nome'] == 'MATRIZ'), None)
-        estoque_id = (matriz or estoques[0])['id']
+    if not estoque_id:
+        estoque_id = id_estoque_padrao(estoques)
     grupo_id = request.args.get('grupo_id', type=int)
     return render_template(
         'nutricao_produtos.html',
@@ -3844,7 +3849,7 @@ def api_estoques():
     seed_nutricao()
     if request.method == 'POST':
         d = request.get_json(force=True) or {}
-        nome = (d.get('nome') or '').strip().upper()
+        nome = (d.get('nome') or '').strip().upper()[:80]
         if not nome:
             return jsonify({'ok': False, 'error': 'Nome do estoque é obrigatório'}), 400
         exists = scoped_query(NutEstoqueLocal).filter_by(nome=nome).first()
@@ -3852,12 +3857,33 @@ def api_estoques():
             exists.ativo = bool(d.get('ativo', True))
             db.session.commit()
             return jsonify({'ok': True, 'id': exists.id, 'estoque': exists.to_dict()})
-        row = NutEstoqueLocal(nome=nome, ativo=bool(d.get('ativo', True)))
+        row = NutEstoqueLocal(nome=nome[:80], ativo=bool(d.get('ativo', True)))
         _tag_cliente(row)
         db.session.add(row)
         db.session.commit()
         return jsonify({'ok': True, 'id': row.id, 'estoque': row.to_dict()})
     return jsonify(list_estoques(somente_ativos=False))
+
+
+@nutricao.route('/nutricao/api/estoques/<int:eid>', methods=['PUT'])
+def api_estoque_ops(eid):
+    row = _get_scoped(NutEstoqueLocal, eid)
+    if not row:
+        return jsonify({'ok': False, 'error': 'Estoque não encontrado'}), 404
+    d = request.get_json(force=True) or {}
+    nome = (d.get('nome') or '').strip().upper()[:80]
+    if not nome:
+        return jsonify({'ok': False, 'error': 'Nome do estoque é obrigatório'}), 400
+    outro = scoped_query(NutEstoqueLocal).filter(
+        NutEstoqueLocal.nome == nome, NutEstoqueLocal.id != eid
+    ).first()
+    if outro:
+        return jsonify({'ok': False, 'error': 'Já existe estoque com este nome'}), 400
+    row.nome = nome
+    if 'ativo' in d:
+        row.ativo = bool(d.get('ativo'))
+    db.session.commit()
+    return jsonify({'ok': True, 'estoque': row.to_dict()})
 
 
 def _unidade_from_payload(d, row=None):
@@ -4735,12 +4761,10 @@ def mapa_refeicoes():
 # ---- ESTOQUE ----
 @nutricao.route('/nutricao/estoque')
 def estoque():
-    seed_nutricao()
-    estoques = list_estoques(somente_ativos=False)
+    estoques = _estoques_da_unidade()
     estoque_id = request.args.get('estoque_id', type=int)
-    if not estoque_id and estoques:
-        matriz = next((e for e in estoques if e['nome'] == 'MATRIZ'), None)
-        estoque_id = (matriz or estoques[0])['id']
+    if not estoque_id:
+        estoque_id = id_estoque_padrao(estoques)
     grupo_id = request.args.get('grupo_id', type=int)
     return render_template(
         'nutricao_estoque.html',
