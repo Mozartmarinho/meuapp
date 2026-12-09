@@ -308,7 +308,7 @@ function umaDesbloquear(){
 function umaLocConfig(){
   const aba = umaForm.abaId;
   if (aba === 'extras'){
-    return { titulo: 'Localizar produto', dica: 'Digite o produto a localizar:', modo: 'produto', quant: true };
+    return { titulo: 'Localizar produto', dica: 'Digite o produto a localizar:', modo: 'produto', extraProduto: true };
   }
   if (aba === 'suplementos'){
     return { titulo: 'Localizar Suplemento', dica: 'Digite o texto a localizar:', tipo: 'suplemento', quant: true, manipulado: false };
@@ -338,7 +338,7 @@ function umaAbrirLocDoForm(){
   const dica = document.getElementById('umaLocDica');
   if (dica) dica.textContent = umaLoc.dica || 'Digite o texto a localizar:';
   const filtros = [];
-  if (umaLoc.quant || umaLoc.manipulado === false){
+  if (umaLoc.modo !== 'produto' && (umaLoc.quant || umaLoc.manipulado === false)){
     filtros.push('<div class="uma-radios"><span>Tipo</span>' +
       '<label><input type="radio" name="umaMan" value="0" checked> Suplementos</label>' +
       '<label><input type="radio" name="umaMan" value="1"> Suplementos manipulados</label></div>');
@@ -353,7 +353,9 @@ function umaAbrirLocDoForm(){
   }
   document.getElementById('umaLocFiltros').innerHTML = filtros.join('');
   const meta = UMA_NOME[umaForm.abaId];
-  document.getElementById('umaLocBusca').value = (umaForm.draft && meta) ? (umaForm.draft[meta.key] || '') : '';
+  document.getElementById('umaLocBusca').value = (umaLoc.extraProduto || !umaForm.draft || !meta)
+    ? ''
+    : (umaForm.draft[meta.key] || '');
   document.getElementById('umaLocOverlay').hidden = false;
   document.getElementById('umaLocBusca').focus();
   umaBuscarLoc();
@@ -398,15 +400,26 @@ async function umaBuscarLoc(){
   if (umaLoc.modo === 'produto'){
     if (!umaCache.produtos){
       const r = await fetch('/nutricao/api/produtos');
-      const j = await r.json();
-      umaCache.produtos = Array.isArray(j) ? j : [];
+      const j = await r.json().catch(function(){ return null; });
+      if (r.ok && Array.isArray(j)){
+        umaCache.produtos = j;
+        umaLoc.erroProdutos = '';
+      } else {
+        umaLoc.erroProdutos = (j && (j.message || j.error)) || 'Não foi possível ler os produtos';
+        umaLoc.itens = [];
+        umaFiltrarLoc();
+        return;
+      }
     }
     umaLoc.itens = umaCache.produtos.filter(function(p){ return p.ativo !== false; }).map(function(p){
+      const preco = Number(p.ult_preco || p.preco_medio || 0);
       return {
         id: p.id,
         nome: p.descricao || p.codigo || '',
+        codigo: p.codigo || '',
         quantidade: p.quantidade || 0,
-        unidade: p.unidade || ''
+        unidade: p.unidade || '',
+        valor: preco
       };
     });
   } else {
@@ -422,22 +435,38 @@ function umaFiltrarLoc(){
   if (!umaLoc) return;
   const q = (document.getElementById('umaLocBusca')?.value || '').trim().toUpperCase();
   const itens = (umaLoc.itens || []).filter(function(it){
-    return !q || String(it.nome || '').toUpperCase().indexOf(q) >= 0;
+    if (!q) return true;
+    const nome = String(it.nome || '').toUpperCase();
+    const codigo = String(it.codigo || '').toUpperCase();
+    return nome.indexOf(q) >= 0 || codigo.indexOf(q) >= 0;
   });
   umaLoc.visiveis = itens;
   if (umaLoc.sel >= itens.length) umaLoc.sel = itens.length ? 0 : -1;
-  const quant = umaLoc.quant || umaLoc.modo === 'produto';
-  const head = quant ? '<div class="uma-loc-head"><span>Descrição</span><span>Quant. Disp.</span></div>' : '';
+  const produtoExtra = !!umaLoc.extraProduto;
+  const quant = !produtoExtra && (umaLoc.quant || umaLoc.modo === 'produto');
+  const head = produtoExtra
+    ? '<div class="uma-loc-head"><span>Produto</span><span>Valor</span></div>'
+    : (quant ? '<div class="uma-loc-head"><span>Descrição</span><span>Quant. Disp.</span></div>' : '');
   const linhas = itens.map(function(it, i){
-    const qtd = (it.quantidade == null ? 0 : it.quantidade);
-    const extra = quant ? '<span class="uma-qtd">' + umaEsc(qtd) + '</span>' : '';
+    let extra = '';
+    if (produtoExtra){
+      const valor = Number(it.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      extra = '<span class="uma-qtd">' + umaEsc(valor) + '</span>';
+    } else if (quant){
+      extra = '<span class="uma-qtd">' + umaEsc(it.quantidade == null ? 0 : it.quantidade) + '</span>';
+    }
     return '<button type="button" class="uma-loc-item' + (i === umaLoc.sel ? ' is-sel' : '') + '" data-i="' + i + '"><span>' + umaEsc(it.nome) + '</span>' + extra + '</button>';
   }).join('');
-  document.getElementById('umaLocLista').innerHTML = head + (linhas || '<p class="uma-loc-vazio">Nenhum item cadastrado com este filtro.</p>');
+  let vazio = 'Nenhum item cadastrado com este filtro.';
+  if (produtoExtra){
+    vazio = umaLoc.erroProdutos || (umaLoc.itens && umaLoc.itens.length ? 'Nenhum produto encontrado.' : 'Nenhum produto cadastrado neste estoque.');
+  }
+  document.getElementById('umaLocLista').innerHTML = head + (linhas || '<p class="uma-loc-vazio">' + umaEsc(vazio) + '</p>');
   const btn = document.getElementById('umaLocCadastrar');
   if (btn){
     const existe = q && (umaLoc.itens || []).some(function(it){ return String(it.nome || '').toUpperCase() === q; });
-    btn.hidden = umaLoc.modo === 'produto' || !q || existe;
+    btn.hidden = umaLoc.modo === 'produto' || produtoExtra || !q || existe;
+    if (produtoExtra) btn.textContent = '';
   }
 }
 

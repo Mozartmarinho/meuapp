@@ -213,7 +213,7 @@ def _chaves_menu_nutricao(path, method):
         ('/nutricao/api/unidades', ('estoque', 'cadastro_produtos', 'configuracoes') + uma, ('estoque', 'cadastro_produtos')),
         ('/nutricao/api/grupos-produto', ('estoque', 'cadastro_produtos'), ('estoque', 'cadastro_produtos')),
         ('/nutricao/api/cardapio-produtos', ('cadastro_produtos', 'cadastro_cardapios'), ('cadastro_produtos', 'cadastro_cardapios')),
-        ('/nutricao/api/produtos', ('cadastro_produtos', 'estoque') + uma, ('cadastro_produtos', 'estoque')),
+        ('/nutricao/api/produtos', ('cadastro_produtos', 'estoque', 'mapa_refeicoes') + uma, ('cadastro_produtos', 'estoque')),
         ('/nutricao/api/estoque-produtos-legado', ('estoque',), ('estoque',)),
         ('/nutricao/produtos', ('cadastro_produtos',), ('cadastro_produtos',)),
         ('/nutricao/estoque', ('estoque',), ('estoque',)),
