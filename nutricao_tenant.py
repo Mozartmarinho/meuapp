@@ -21,6 +21,7 @@ NUTRICAO_CLIENTE_TABLES = (
     'nut_cardapios',
     'nut_tabelas_nutrientes',
     'nut_pratos_liquidos',
+    'nut_extras',
     'nut_estoques',
     'nut_unidades',
     'nut_grupos_produto',
@@ -135,7 +136,7 @@ def ensure_nutricao_cliente_schema():
             elif table in (
                 'nut_clinicas', 'nut_alas', 'nut_andares', 'nut_grupos_clinica', 'nut_enfermarias', 'nut_dietas', 'nut_dietas_excluidas',
                 'nut_grupos_dieta',
-                'nut_tabelas_nutrientes', 'nut_pratos_liquidos', 'nut_estoques',
+                'nut_tabelas_nutrientes', 'nut_pratos_liquidos', 'nut_extras', 'nut_estoques',
                 'nut_grupos_produto', 'nut_fornecedores', 'nut_etiquetas',
             ):
                 uniq_specs.append(('nome', f'uq_{table}_cliente_nome'))

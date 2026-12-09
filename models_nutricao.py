@@ -865,6 +865,30 @@ class NutPratoLiquido(db.Model):
         }
 
 
+class NutExtra(db.Model):
+    """Produto usado em Adicionar extra (nome, valor, ativo)."""
+    __tablename__ = 'nut_extras'
+    __table_args__ = (
+        db.UniqueConstraint('cliente_id', 'nome', name='uq_nut_extras_cliente_nome'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    cliente_id = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=True, index=True)
+    nome = db.Column(db.String(200), nullable=False)
+    valor = db.Column(db.Float, default=0)
+    ativo = db.Column(db.Boolean, default=True)
+    data_criacao = db.Column(db.DateTime, default=datetime.utcnow)
+    data_alteracao = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'nome': self.nome,
+            'valor': float(self.valor or 0),
+            'ativo': bool(self.ativo),
+        }
+
+
 class NutEstoqueLocal(db.Model):
     """Local de estoque (ex.: MATRIZ)."""
     __tablename__ = 'nut_estoques'
@@ -1241,13 +1265,14 @@ class NutRefeicaoAcompanhante(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     cliente_id = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=True, index=True)
     nome_acompanhante = db.Column(db.String(150), nullable=False)
-    paciente_id = db.Column(db.Integer, db.ForeignKey('nut_pacientes.id'), nullable=False, index=True)
+    paciente_id = db.Column(db.Integer, db.ForeignKey('nut_pacientes.id'), nullable=True, index=True)
     paciente = db.relationship('NutPaciente', backref='acompanhantes')
     dieta_id = db.Column(db.Integer, db.ForeignKey('nut_dietas.id'), nullable=True, index=True)
     dieta_rel = db.relationship('NutDieta', lazy='joined')
     refeicao = db.Column(db.String(200))  # nome da dieta (snapshot)
     quantidade = db.Column(db.Integer, default=1, nullable=False)
     data_refeicao = db.Column(db.Date, index=True)
+    fl_desjejum = db.Column(db.Boolean, default=False)
     fl_almoco = db.Column(db.Boolean, default=True)
     fl_jantar = db.Column(db.Boolean, default=True)
     ativo = db.Column(db.Boolean, default=True)
@@ -1270,6 +1295,7 @@ class NutRefeicaoAcompanhante(db.Model):
             'dieta': refeicao,
             'quantidade': int(self.quantidade or 1),
             'data_refeicao': self.data_refeicao.isoformat() if self.data_refeicao else '',
+            'fl_desjejum': bool(self.fl_desjejum) if self.fl_desjejum is not None else False,
             'fl_almoco': bool(self.fl_almoco) if self.fl_almoco is not None else True,
             'fl_jantar': bool(self.fl_jantar) if self.fl_jantar is not None else True,
             'ativo': bool(self.ativo),
@@ -1291,6 +1317,7 @@ class NutRefeicaoFuncionario(db.Model):
     refeicao = db.Column(db.String(200))
     quantidade = db.Column(db.Integer, default=1, nullable=False)
     data_refeicao = db.Column(db.Date, index=True)
+    fl_desjejum = db.Column(db.Boolean, default=False)
     fl_almoco = db.Column(db.Boolean, default=True)
     fl_jantar = db.Column(db.Boolean, default=True)
     ativo = db.Column(db.Boolean, default=True)
@@ -1308,6 +1335,7 @@ class NutRefeicaoFuncionario(db.Model):
             'dieta': refeicao,
             'quantidade': int(self.quantidade or 1),
             'data_refeicao': self.data_refeicao.isoformat() if self.data_refeicao else '',
+            'fl_desjejum': bool(self.fl_desjejum) if self.fl_desjejum is not None else False,
             'fl_almoco': bool(self.fl_almoco) if self.fl_almoco is not None else True,
             'fl_jantar': bool(self.fl_jantar) if self.fl_jantar is not None else True,
             'ativo': bool(self.ativo),

@@ -12,6 +12,9 @@
     <link href="{{ url_for('static', filename='css/style.css') }}?v=mapa34" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/searchable-select.css') }}?v=2" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/loading-overlay.css') }}?v=1" rel="stylesheet">
+    <style>
+      .menu-extra-tag { color: #dc2626; font-weight: 800; }
+    </style>
 </head>
 <body data-sidebar-collapse="sg-nutricao-sidebar-collapsed">
     <script>
@@ -23,7 +26,7 @@
         } catch (e) { /* ignore */ }
     })();
     </script>
-    {% set cadastro_pages = active_page in ['cadastro_pacientes','cadastro_unificar_paciente','cadastro_clinicas','cadastro_enfermarias','cadastro_leitos','cadastro_categorias','cadastro_grupos_dietas','cadastro_dietas','cadastro_vias','cadastro_uma_formula','cadastro_uma_enteral','cadastro_uma_suplemento','cadastro_uma_lve','cadastro_tipos_refeicao','cadastro_cardapios','cadastro_precos_refeicoes','cadastro_nutricional','cadastro_pratos_liquidos','cadastro_produtos','cadastro_fornecedores','cadastro_etiquetas'] %}
+    {% set cadastro_pages = active_page in ['cadastro_pacientes','cadastro_unificar_paciente','cadastro_clinicas','cadastro_enfermarias','cadastro_leitos','cadastro_categorias','cadastro_grupos_dietas','cadastro_dietas','cadastro_vias','cadastro_uma_formula','cadastro_uma_enteral','cadastro_uma_suplemento','cadastro_uma_lve','cadastro_tipos_refeicao','cadastro_cardapios','cadastro_precos_refeicoes','cadastro_nutricional','cadastro_pratos_liquidos','cadastro_extras','cadastro_produtos','cadastro_fornecedores','cadastro_etiquetas'] %}
     {% set impressoes_pages = active_page in ['relatorio_mapa_uma','impressao_etiquetas','impressao_mapa','impressao_mapa_distribuicao','totalizacao_dietas_refeicoes','totalizacao_substituicoes','totalizacao_consumo','totalizacao_pratos_dietas','cardapio_servido'] %}
     {% set financeiro_pages = active_page in ['relatorios','faturamento','faturamento_valores'] %}
     <header class="app-topbar">
@@ -226,6 +229,12 @@
                     </li>
                     {% endif %}
                     {% if nut_ok('cadastro_produtos') %}
+                    <li>
+                        <a href="{{ url_for('nutricao.extras') }}" class="{% if active_page == 'cadastro_extras' %}active{% endif %}" title="Extras">
+                            <i class="fas fa-plus-circle menu-icon"></i>
+                            <span class="menu-label">Extras <strong class="menu-extra-tag">(adicionar Extra)</strong></span>
+                        </a>
+                    </li>
                     <li>
                         <a href="{{ url_for('nutricao.produtos') }}" class="{% if active_page == 'cadastro_produtos' %}active{% endif %}" title="Produtos">
                             <i class="fas fa-carrot menu-icon"></i>
@@ -565,6 +574,7 @@
             '</select></div>' +
             '<div class="form-group"><label class="form-label">Refeições *</label>' +
             '<div style="display:flex;gap:1rem;flex-wrap:wrap;margin-top:0.25rem;">' +
+            '<label style="display:flex;align-items:center;gap:0.35rem;"><input type="checkbox" id="modal-acomp-desjejum"> Desjejum</label>' +
             '<label style="display:flex;align-items:center;gap:0.35rem;"><input type="checkbox" id="modal-acomp-almoco" checked> Almoço</label>' +
             '<label style="display:flex;align-items:center;gap:0.35rem;"><input type="checkbox" id="modal-acomp-jantar" checked> Jantar</label>' +
             '</div></div>';
@@ -595,10 +605,11 @@
             showToast('Selecione uma dieta', 'error');
             return;
         }
+        var flDesjejum = !!(document.getElementById('modal-acomp-desjejum') && document.getElementById('modal-acomp-desjejum').checked);
         var flAlmoco = !!(document.getElementById('modal-acomp-almoco') && document.getElementById('modal-acomp-almoco').checked);
         var flJantar = !!(document.getElementById('modal-acomp-jantar') && document.getElementById('modal-acomp-jantar').checked);
-        if (!flAlmoco && !flJantar) {
-            showToast('Marque Almoço e/ou Jantar', 'error');
+        if (!flDesjejum && !flAlmoco && !flJantar) {
+            showToast('Marque Desjejum, Almoço e/ou Jantar', 'error');
             return;
         }
         try {
@@ -614,6 +625,7 @@
                     refeicao: refeicao,
                     quantidade: 1,
                     data_refeicao: iso,
+                    fl_desjejum: flDesjejum,
                     fl_almoco: flAlmoco,
                     fl_jantar: flJantar
                 })

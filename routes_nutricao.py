@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 from models import db
 from models_nutricao import (
     NutClinica, NutGrupoClinica, NutEnfermaria, NutLeito, NutDieta, NutGrupoDieta, NutCategoriaDieta, NutPaciente, NutMapaRefeicao, NutCardapio,
-    NutTabelaNutrientes, NutAlimento, NutAlimentoNutriente, NutPratoLiquido,
+    NutTabelaNutrientes, NutAlimento, NutAlimentoNutriente, NutPratoLiquido, NutExtra,
     NutEstoqueLocal, NutUnidadeMedida, NutGrupoProduto, NutProduto, NutFornecedor,
     NutEtiqueta, NutEtiquetaCampo, NutPrecoRefeicao, NutTipoRefeicao, NutPrecoDietaTipo,
     NutRefeicaoAcompanhante, NutRefeicaoFuncionario,
@@ -58,6 +58,8 @@ from nutricao_service import (
     unificar_pacientes,
     paciente_ativo_no_mapa,
     MSG_ACOMP_SO_SAIDA_MAPA,
+    baixar_acompanhantes_do_paciente,
+    excluir_lancamento_acompanhante,
     garantir_acompanhantes_do_dia,
     normalizar_tipo_lancamento,
     list_clinicas,
@@ -98,6 +100,7 @@ from nutricao_service import (
     listar_campo_uma,
     renomear_opcao_uma,
     remover_opcao_uma,
+    list_extras,
     list_estoques,
     list_unidades,
     list_grupos_produto,
@@ -193,6 +196,8 @@ def _chaves_menu_nutricao(path, method):
         ('/nutricao/nutricional', ('cadastro_nutricional',), ('cadastro_nutricional',)),
         ('/nutricao/api/pratos-liquidos', ('cadastro_pratos_liquidos',), ('cadastro_pratos_liquidos',)),
         ('/nutricao/pratos-liquidos', ('cadastro_pratos_liquidos',), ('cadastro_pratos_liquidos',)),
+        ('/nutricao/api/extras', ('cadastro_produtos', 'mapa_refeicoes'), ('cadastro_produtos',)),
+        ('/nutricao/extras', ('cadastro_produtos',), ('cadastro_produtos',)),
         ('/nutricao/api/vias', ('cadastro_vias', 'configuracoes'), ('cadastro_vias',)),
         ('/nutricao/vias', ('cadastro_vias',), ('cadastro_vias',)),
         ('/nutricao/api/uma-itens', None, None),
@@ -955,22 +960,7 @@ def _list_acompanhantes_db(ativos_only=True, q=None, data_ref=None, paciente_id=
         )
     query = query.order_by(NutRefeicaoAcompanhante.nome_acompanhante)
     rows = query.all()
-    # Pré-calcula pacientes ainda no mapa (1 query) para bloquear exclusão na UI
-    pids = {r.paciente_id for r in rows if r.paciente_id}
-    no_mapa = set()
-    if pids:
-        no_mapa = {
-            mid for (mid,) in (
-                db.session.query(NutMapaRefeicao.paciente_id)
-                .filter(
-                    NutMapaRefeicao.paciente_id.in_(pids),
-                    NutMapaRefeicao.ativo.is_(True),
-                )
-                .distinct()
-                .all()
-            )
-        }
-    return [r.to_dict(exclusao_bloqueada=(r.paciente_id in no_mapa)) for r in rows]
+    return [r.to_dict(exclusao_bloqueada=False) for r in rows]
 
 
 def _list_funcionarios_refeicao_db(ativos_only=True, q=None, data_ref=None):
@@ -1033,13 +1023,15 @@ def api_refeicao_acompanhantes():
         if not nome:
             return jsonify({'ok': False, 'error': 'Nome do acompanhante é obrigatório'}), 400
         paciente_id = d.get('paciente_id')
-        try:
-            paciente_id = int(paciente_id)
-        except (TypeError, ValueError):
-            return jsonify({'ok': False, 'error': 'Paciente é obrigatório'}), 400
-        pac = _get_scoped(NutPaciente, paciente_id)
-        if not pac:
-            return jsonify({'ok': False, 'error': 'Paciente não encontrado'}), 404
+        pac = None
+        if paciente_id not in (None, '', 0, '0'):
+            try:
+                paciente_id = int(paciente_id)
+            except (TypeError, ValueError):
+                return jsonify({'ok': False, 'error': 'Paciente inválido'}), 400
+            pac = _get_scoped(NutPaciente, paciente_id)
+            if not pac:
+                return jsonify({'ok': False, 'error': 'Paciente não encontrado'}), 404
         dieta_id, refeicao = _resolve_dieta_refeicao(d)
         if not refeicao and not dieta_id:
             return jsonify({'ok': False, 'error': 'Selecione uma dieta/refeição'}), 400
@@ -1047,26 +1039,30 @@ def api_refeicao_acompanhantes():
         if quantidade is None:
             return jsonify({'ok': False, 'error': 'Quantidade deve ser um número >= 1'}), 400
         data_ref = _parse_date(d.get('data_refeicao') or d.get('data')) or date.today()
+        fl_desjejum = _parse_bool_flag(d, 'fl_desjejum', False)
         fl_almoco = _parse_bool_flag(d, 'fl_almoco', True)
         fl_jantar = _parse_bool_flag(d, 'fl_jantar', True)
-        if not fl_almoco and not fl_jantar:
-            return jsonify({'ok': False, 'error': 'Marque Almoço e/ou Jantar'}), 400
+        if not fl_desjejum and not fl_almoco and not fl_jantar:
+            return jsonify({'ok': False, 'error': 'Marque Desjejum, Almoço e/ou Jantar'}), 400
 
-        partes = resolver_partes_acompanhante(data_ref, fl_almoco, fl_jantar)
+        partes = resolver_partes_acompanhante(
+            data_ref, fl_almoco, fl_jantar, fl_desjejum=fl_desjejum,
+        )
         if not partes:
-            return jsonify({'ok': False, 'error': 'Marque Almoço e/ou Jantar'}), 400
+            return jsonify({'ok': False, 'error': 'Marque Desjejum, Almoço e/ou Jantar'}), 400
 
         criados = []
         avisos = []
         for parte in partes:
             row = NutRefeicaoAcompanhante(
-                cliente_id=getattr(pac, 'cliente_id', None) or write_cliente_id(),
+                cliente_id=(getattr(pac, 'cliente_id', None) if pac else None) or write_cliente_id(),
                 nome_acompanhante=nome,
-                paciente_id=pac.id,
+                paciente_id=pac.id if pac else None,
                 dieta_id=dieta_id,
                 refeicao=refeicao,
                 quantidade=quantidade,
                 data_refeicao=parte['data_refeicao'],
+                fl_desjejum=bool(parte['fl_desjejum']),
                 fl_almoco=bool(parte['fl_almoco']),
                 fl_jantar=bool(parte['fl_jantar']),
                 ativo=True,
@@ -1112,16 +1108,7 @@ def api_refeicao_acompanhante_ops(aid):
     if not row:
         return jsonify({'ok': False, 'error': 'Não encontrado'}), 404
     if request.method == 'DELETE':
-        # Lançado com paciente: só sai quando o paciente sair do mapa
-        if row.paciente_id and paciente_ativo_no_mapa(row.paciente_id):
-            return jsonify({
-                'ok': False,
-                'error': MSG_ACOMP_SO_SAIDA_MAPA,
-                'exclusao_bloqueada': True,
-            }), 409
-        row.ativo = False
-        row.data_saida = date.today()
-        row.motivo_saida = 'Exclusão'
+        excluir_lancamento_acompanhante(row)
         db.session.commit()
         return jsonify({'ok': True})
     d = request.get_json(force=True) or {}
@@ -1130,17 +1117,21 @@ def api_refeicao_acompanhante_ops(aid):
         if not nome:
             return jsonify({'ok': False, 'error': 'Nome do acompanhante é obrigatório'}), 400
         row.nome_acompanhante = nome
-    if 'paciente_id' in d and d.get('paciente_id') not in (None, ''):
-        try:
-            pid = int(d.get('paciente_id'))
-        except (TypeError, ValueError):
-            return jsonify({'ok': False, 'error': 'Paciente inválido'}), 400
-        pac = _get_scoped(NutPaciente, pid)
-        if not pac:
-            return jsonify({'ok': False, 'error': 'Paciente não encontrado'}), 404
-        row.paciente_id = pac.id
-        if not row.cliente_id:
-            row.cliente_id = getattr(pac, 'cliente_id', None) or write_cliente_id()
+    if 'paciente_id' in d:
+        raw_pid = d.get('paciente_id')
+        if raw_pid in (None, '', 0, '0'):
+            row.paciente_id = None
+        else:
+            try:
+                pid = int(raw_pid)
+            except (TypeError, ValueError):
+                return jsonify({'ok': False, 'error': 'Paciente inválido'}), 400
+            pac = _get_scoped(NutPaciente, pid)
+            if not pac:
+                return jsonify({'ok': False, 'error': 'Paciente não encontrado'}), 404
+            row.paciente_id = pac.id
+            if not row.cliente_id:
+                row.cliente_id = getattr(pac, 'cliente_id', None) or write_cliente_id()
     if any(k in d for k in ('dieta_id', 'refeicao', 'dieta')):
         dieta_id, refeicao = _resolve_dieta_refeicao(d)
         if not refeicao and not dieta_id:
@@ -1159,21 +1150,27 @@ def api_refeicao_acompanhante_ops(aid):
         if parsed:
             data_ref = parsed
 
+    fl_desjejum = bool(row.fl_desjejum) if row.fl_desjejum is not None else False
     fl_almoco = row.fl_almoco if row.fl_almoco is not None else True
     fl_jantar = row.fl_jantar if row.fl_jantar is not None else True
+    if 'fl_desjejum' in d:
+        fl_desjejum = _parse_bool_flag(d, 'fl_desjejum', False)
     if 'fl_almoco' in d:
         fl_almoco = _parse_bool_flag(d, 'fl_almoco', True)
     if 'fl_jantar' in d:
         fl_jantar = _parse_bool_flag(d, 'fl_jantar', True)
-    if not fl_almoco and not fl_jantar:
-        return jsonify({'ok': False, 'error': 'Marque Almoço e/ou Jantar'}), 400
+    if not fl_desjejum and not fl_almoco and not fl_jantar:
+        return jsonify({'ok': False, 'error': 'Marque Desjejum, Almoço e/ou Jantar'}), 400
 
-    partes = resolver_partes_acompanhante(data_ref, fl_almoco, fl_jantar)
+    partes = resolver_partes_acompanhante(
+        data_ref, fl_almoco, fl_jantar, fl_desjejum=fl_desjejum,
+    )
     avisos = [p['aviso'] for p in partes if p.get('aviso')]
 
     # 1ª parte atualiza o registro; demais criam novos (ex.: A amanhã + J hoje)
     primeira = partes[0]
     row.data_refeicao = primeira['data_refeicao']
+    row.fl_desjejum = bool(primeira['fl_desjejum'])
     row.fl_almoco = bool(primeira['fl_almoco'])
     row.fl_jantar = bool(primeira['fl_jantar'])
     if 'ativo' in d:
@@ -1189,6 +1186,7 @@ def api_refeicao_acompanhante_ops(aid):
             refeicao=row.refeicao,
             quantidade=row.quantidade,
             data_refeicao=parte['data_refeicao'],
+            fl_desjejum=bool(parte['fl_desjejum']),
             fl_almoco=bool(parte['fl_almoco']),
             fl_jantar=bool(parte['fl_jantar']),
             ativo=True,
@@ -1250,6 +1248,7 @@ def api_refeicao_funcionarios():
         if quantidade is None:
             return jsonify({'ok': False, 'error': 'Quantidade deve ser um número >= 1'}), 400
         data_ref = _parse_date(d.get('data_refeicao') or d.get('data')) or date.today()
+        fl_desjejum = _parse_bool_flag(d, 'fl_desjejum', False)
         fl_almoco = _parse_bool_flag(d, 'fl_almoco', True)
         fl_jantar = _parse_bool_flag(d, 'fl_jantar', True)
         row = NutRefeicaoFuncionario(
@@ -1259,6 +1258,7 @@ def api_refeicao_funcionarios():
             refeicao=refeicao,
             quantidade=quantidade,
             data_refeicao=data_ref,
+            fl_desjejum=fl_desjejum,
             fl_almoco=fl_almoco,
             fl_jantar=fl_jantar,
             ativo=True,
@@ -1305,6 +1305,8 @@ def api_refeicao_funcionario_ops(fid):
         data_ref = _parse_date(d.get('data_refeicao') or d.get('data'))
         if data_ref:
             row.data_refeicao = data_ref
+    if 'fl_desjejum' in d:
+        row.fl_desjejum = _parse_bool_flag(d, 'fl_desjejum', False)
     if 'fl_almoco' in d:
         row.fl_almoco = _parse_bool_flag(d, 'fl_almoco', True)
     if 'fl_jantar' in d:
@@ -3678,6 +3680,105 @@ def api_cadastro_uma_ops(iid):
         db.session.rollback()
         return jsonify({'ok': False, 'error': 'Já existe um item com este nome'}), 400
     return jsonify({'ok': True, 'id': row.id, 'item': row.to_dict()})
+
+
+
+# ---- EXTRAS (nome, valor, ativo) ----
+def _valor_extra(v, default=0.0):
+    if v in (None, ''):
+        return default
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = str(v).strip().replace('R$', '').replace(' ', '')
+    if ',' in s and '.' in s:
+        s = s.replace('.', '').replace(',', '.')
+    else:
+        s = s.replace(',', '.')
+    try:
+        return float(s)
+    except (TypeError, ValueError):
+        return default
+
+
+def _extra_from_payload(d, row=None):
+    row = row or NutExtra()
+    nome = (d.get('nome') or '').strip().upper()
+    if nome:
+        row.nome = nome
+    if 'valor' in d:
+        row.valor = _valor_extra(d.get('valor'))
+    if 'ativo' in d:
+        row.ativo = bool(d.get('ativo'))
+    row.data_alteracao = datetime.utcnow()
+    return row
+
+
+@nutricao.route('/nutricao/extras')
+def extras():
+    seed_nutricao()
+    return render_template(
+        'nutricao_extras.html',
+        extras=list_extras(somente_ativos=False),
+        **active('cadastro_extras')
+    )
+
+
+@nutricao.route('/nutricao/api/extras', methods=['GET', 'POST'])
+def api_extras():
+    seed_nutricao()
+    if request.method == 'POST':
+        d = request.get_json(force=True) or {}
+        nome = (d.get('nome') or '').strip().upper()
+        if not nome:
+            return jsonify({'ok': False, 'error': 'Nome do produto é obrigatório'}), 400
+        exists = _q_extra(nome)
+        if exists:
+            _extra_from_payload(d, exists)
+            exists.ativo = bool(d.get('ativo', True))
+            db.session.commit()
+            return jsonify({'ok': True, 'id': exists.id, 'extra': exists.to_dict()})
+        row = _extra_from_payload(d)
+        if not row.nome:
+            row.nome = nome
+        if 'ativo' not in d:
+            row.ativo = True
+        if 'valor' not in d:
+            row.valor = 0
+        _tag_cliente(row)
+        db.session.add(row)
+        db.session.commit()
+        return jsonify({'ok': True, 'id': row.id, 'extra': row.to_dict()})
+    somente = str(request.args.get('ativos', '')).lower() in ('1', 'true', 'sim')
+    return jsonify(list_extras(somente_ativos=somente))
+
+
+def _q_extra(nome, ignore_id=None):
+    q = apply_cliente_filter(NutExtra.query.filter(NutExtra.nome == nome), NutExtra)
+    if ignore_id:
+        q = q.filter(NutExtra.id != ignore_id)
+    return q.first()
+
+
+@nutricao.route('/nutricao/api/extras/<int:eid>', methods=['PUT', 'DELETE'])
+def api_extra_ops(eid):
+    row = _get_scoped_or_404(NutExtra, eid)
+    if request.method == 'DELETE':
+        row.ativo = False
+        row.data_alteracao = datetime.utcnow()
+        db.session.commit()
+        return jsonify({'ok': True})
+    d = request.get_json(force=True) or {}
+    if 'nome' in d:
+        nome = (d.get('nome') or '').strip().upper()
+        if not nome:
+            return jsonify({'ok': False, 'error': 'Nome do produto é obrigatório'}), 400
+        outro = _q_extra(nome, ignore_id=eid)
+        if outro:
+            return jsonify({'ok': False, 'error': 'Já existe extra com este nome'}), 400
+        row.nome = nome
+    _extra_from_payload(d, row)
+    db.session.commit()
+    return jsonify({'ok': True, 'extra': row.to_dict()})
 
 
 # ---- CADASTRO DE PRODUTOS ----

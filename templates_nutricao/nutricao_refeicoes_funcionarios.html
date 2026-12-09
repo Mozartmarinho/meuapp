@@ -34,6 +34,7 @@
         <tr>
           <th>Nome</th>
           <th>Refeição</th>
+          <th class="col-flag" title="Desjejum">D</th>
           <th class="col-flag" title="Almoço">A</th>
           <th class="col-flag" title="Jantar">J</th>
           <th style="width:100px">Quantidade</th>
@@ -47,10 +48,12 @@
             data-dieta-id="{{ f.dieta_id or '' }}"
             data-refeicao="{{ f.refeicao or '' }}"
             data-quantidade="{{ f.quantidade if f.quantidade is not none else 1 }}"
+            data-fl-desjejum="{{ 1 if f.fl_desjejum else 0 }}"
             data-fl-almoco="{{ 1 if f.fl_almoco else 0 }}"
             data-fl-jantar="{{ 1 if f.fl_jantar else 0 }}">
           <td><strong>{{ f.nome }}</strong></td>
           <td><span class="status status-info">{{ f.refeicao or '-' }}</span></td>
+          <td class="col-flag">{% if f.fl_desjejum %}<i class="fas fa-check"></i>{% endif %}</td>
           <td class="col-flag">{% if f.fl_almoco %}<i class="fas fa-check"></i>{% endif %}</td>
           <td class="col-flag">{% if f.fl_jantar %}<i class="fas fa-check"></i>{% endif %}</td>
           <td>{{ f.quantidade if f.quantidade is not none else 1 }}</td>
@@ -65,7 +68,7 @@
         </tr>
         {% else %}
         <tr id="linhaVazia">
-          <td colspan="6" style="text-align:center;color:#6B7280;">Nenhuma refeição de funcionário neste dia.</td>
+          <td colspan="7" style="text-align:center;color:#6B7280;">Nenhuma refeição de funcionário neste dia.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -176,6 +179,7 @@ function dietasOpts(selectedId, selectedNome){
 function abrirFunc(data){
   const isEdit = !!(data && data.id);
   const qtd = (data && data.quantidade != null && data.quantidade !== '') ? data.quantidade : 1;
+  const flD = !!(data && data.fl_desjejum);
   const flA = data && data.fl_almoco === false ? false : true;
   const flJ = data && data.fl_jantar === false ? false : true;
   const html = `
@@ -190,6 +194,7 @@ function abrirFunc(data){
     <div class="form-group">
       <label class="form-label">Refeições</label>
       <div class="flags-refeicao">
+        <label><input type="checkbox" id="fn-fl-desjejum" ${flD ? 'checked' : ''}> Desjejum</label>
         <label><input type="checkbox" id="fn-fl-almoco" ${flA ? 'checked' : ''}> Almoço</label>
         <label><input type="checkbox" id="fn-fl-jantar" ${flJ ? 'checked' : ''}> Jantar</label>
       </div>
@@ -210,6 +215,7 @@ function editarFuncLinha(btn){
     dieta_id: tr.dataset.dietaId || '',
     refeicao: tr.dataset.refeicao || '',
     quantidade: tr.dataset.quantidade || 1,
+    fl_desjejum: tr.dataset.flDesjejum === '1',
     fl_almoco: tr.dataset.flAlmoco !== '0',
     fl_jantar: tr.dataset.flJantar !== '0'
   });
@@ -221,6 +227,7 @@ async function salvarFunc(){
   const dietaId = sel?.value || '';
   const refeicao = sel?.selectedOptions?.[0]?.dataset?.nome || sel?.selectedOptions?.[0]?.textContent || '';
   const quantidade = parseInt(document.getElementById('fn-quantidade')?.value, 10);
+  const flDesjejum = !!document.getElementById('fn-fl-desjejum')?.checked;
   const flAlmoco = !!document.getElementById('fn-fl-almoco')?.checked;
   const flJantar = !!document.getElementById('fn-fl-jantar')?.checked;
   if (!nome){ showToast('Nome é obrigatório','error'); return; }
@@ -240,6 +247,7 @@ async function salvarFunc(){
       refeicao,
       quantidade,
       data_refeicao: formatDateISO(dataAtual),
+      fl_desjejum: flDesjejum,
       fl_almoco: flAlmoco,
       fl_jantar: flJantar
     })

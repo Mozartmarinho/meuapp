@@ -9,7 +9,7 @@ from models_nutricao import (
     NutGrupoClinica, NutEnfermaria, NutLeito,     NutDieta, NutDietaExcluida,
     NutGrupoDieta, NutGrupoDietaExcluido, NutCategoriaDieta, NutPaciente, NutMapaRefeicao, NutCardapio,
     NutItemCardapio, CAMPOS_ITEM_CARDAPIO,
-    NutTabelaNutrientes, NutAlimento, NutAlimentoNutriente, NutPratoLiquido,
+    NutTabelaNutrientes, NutAlimento, NutAlimentoNutriente, NutPratoLiquido, NutExtra,
     NutEstoqueLocal, NutUnidadeMedida, NutGrupoProduto, NutProduto, NutFornecedor,
     NutEtiqueta, NutEtiquetaCampo, NutPrecoRefeicao, NutTipoRefeicao, NutPrecoDietaTipo,
     NutRefeicaoAcompanhante, NutRefeicaoFuncionario,
@@ -989,6 +989,7 @@ def _ensure_nutricao_columns(force=False):
             alteracoes = {
                 'quantidade': 'INTEGER DEFAULT 1',
                 'data_refeicao': 'DATE NULL',
+                'fl_desjejum': 'BOOLEAN DEFAULT 0',
                 'fl_almoco': 'BOOLEAN DEFAULT 1',
                 'fl_jantar': 'BOOLEAN DEFAULT 1',
             }
@@ -1013,6 +1014,7 @@ def _ensure_nutricao_columns(force=False):
             alteracoes = {
                 'quantidade': 'INTEGER DEFAULT 1',
                 'data_refeicao': 'DATE NULL',
+                'fl_desjejum': 'BOOLEAN DEFAULT 0',
                 'fl_almoco': 'BOOLEAN DEFAULT 1',
                 'fl_jantar': 'BOOLEAN DEFAULT 1',
             }
@@ -1055,6 +1057,8 @@ def _ensure_nutricao_columns(force=False):
          'ALTER TABLE nut_refeicao_funcionarios ADD COLUMN quantidade INTEGER DEFAULT 1'),
         ('nut_refeicao_funcionarios', 'data_refeicao',
          'ALTER TABLE nut_refeicao_funcionarios ADD COLUMN data_refeicao DATE NULL'),
+        ('nut_refeicao_funcionarios', 'fl_desjejum',
+         'ALTER TABLE nut_refeicao_funcionarios ADD COLUMN fl_desjejum BOOLEAN DEFAULT 0'),
         ('nut_refeicao_funcionarios', 'fl_almoco',
          'ALTER TABLE nut_refeicao_funcionarios ADD COLUMN fl_almoco BOOLEAN DEFAULT 1'),
         ('nut_refeicao_funcionarios', 'fl_jantar',
@@ -1063,6 +1067,8 @@ def _ensure_nutricao_columns(force=False):
          'ALTER TABLE nut_refeicao_acompanhantes ADD COLUMN quantidade INTEGER DEFAULT 1'),
         ('nut_refeicao_acompanhantes', 'data_refeicao',
          'ALTER TABLE nut_refeicao_acompanhantes ADD COLUMN data_refeicao DATE NULL'),
+        ('nut_refeicao_acompanhantes', 'fl_desjejum',
+         'ALTER TABLE nut_refeicao_acompanhantes ADD COLUMN fl_desjejum BOOLEAN DEFAULT 0'),
         ('nut_refeicao_acompanhantes', 'fl_almoco',
          'ALTER TABLE nut_refeicao_acompanhantes ADD COLUMN fl_almoco BOOLEAN DEFAULT 1'),
         ('nut_refeicao_acompanhantes', 'fl_jantar',
@@ -1109,12 +1115,23 @@ def _ensure_nutricao_columns(force=False):
 
     try:
         insp = inspect(db.engine)
+        _limpar_cache_inspetor(insp)
         if 'nut_uma_itens' in set(insp.get_table_names()):
             cols = {c['name'] for c in insp.get_columns('nut_uma_itens')}
             if 'produto_disponivel' in cols:
                 db.session.execute(text(
                     'UPDATE nut_uma_itens SET produto_disponivel = 1 '
                     'WHERE produto_disponivel IS NULL'
+                ))
+                db.session.commit()
+        if 'nut_refeicao_acompanhantes' in set(insp.get_table_names()):
+            col_pac = next(
+                (c for c in insp.get_columns('nut_refeicao_acompanhantes') if c['name'] == 'paciente_id'),
+                None,
+            )
+            if col_pac is not None and not col_pac.get('nullable', True):
+                db.session.execute(text(
+                    'ALTER TABLE nut_refeicao_acompanhantes MODIFY COLUMN paciente_id INTEGER NULL'
                 ))
                 db.session.commit()
     except Exception:
@@ -2603,6 +2620,17 @@ def _seed_nutricional():
                 unidade=un or 'g',
                 fator=float(fator or 1),
             ))
+
+
+def list_extras(somente_ativos=True):
+    try:
+        NutExtra.__table__.create(db.engine, checkfirst=True)
+    except Exception:
+        db.session.rollback()
+    q = _q(NutExtra)
+    if somente_ativos:
+        q = q.filter_by(ativo=True)
+    return [p.to_dict() for p in q.order_by(NutExtra.nome, NutExtra.id).all()]
 
 
 def list_pratos_liquidos(somente_ativos=True):
@@ -4716,7 +4744,7 @@ def seed_nutricao(force=False):
     # Backfill cliente_id on any seed rows still NULL
     for model in (
         NutClinica, NutGrupoClinica, NutEnfermaria, NutDieta, NutDietaExcluida, NutGrupoDieta, NutGrupoDietaExcluido, NutCategoriaDieta, NutPaciente, NutMapaRefeicao,
-        NutCardapio, NutTabelaNutrientes, NutPratoLiquido, NutEstoqueLocal, NutUnidadeMedida,
+        NutCardapio, NutTabelaNutrientes, NutPratoLiquido, NutExtra, NutEstoqueLocal, NutUnidadeMedida,
         NutGrupoProduto, NutProduto, NutFornecedor, NutEtiqueta, NutPrecoRefeicao, NutTipoRefeicao,
         NutViaAdministracao, NutUmaItem,
     ):
@@ -5975,13 +6003,14 @@ def _aplicar_baixa_linha(row, motivo, usuario=None, data_saida=None, hospital_tr
     return row
 
 
-def resolver_partes_acompanhante(data_ref, fl_almoco=True, fl_jantar=True, agora=None):
-    """Divide lançamento A/J entre o dia pedido e o dia seguinte (hora limite).
+def resolver_partes_acompanhante(data_ref, fl_almoco=True, fl_jantar=True, agora=None, fl_desjejum=False):
+    """Divide lançamento D/A/J entre o dia pedido e o dia seguinte (hora limite).
 
     Retorna lista de partes:
-      {data_refeicao, fl_almoco, fl_jantar, adiadas: [meals], aviso}
+      {data_refeicao, fl_desjejum, fl_almoco, fl_jantar, adiadas: [meals], aviso}
     """
     data_ref = data_ref or date.today()
+    fl_desjejum = bool(fl_desjejum)
     fl_almoco = bool(fl_almoco)
     fl_jantar = bool(fl_jantar)
     partes_map = {}
@@ -5994,6 +6023,7 @@ def resolver_partes_acompanhante(data_ref, fl_almoco=True, fl_jantar=True, agora
         if key not in partes_map:
             partes_map[key] = {
                 'data_refeicao': dest,
+                'fl_desjejum': False,
                 'fl_almoco': False,
                 'fl_jantar': False,
                 'adiadas': [],
@@ -6003,6 +6033,7 @@ def resolver_partes_acompanhante(data_ref, fl_almoco=True, fl_jantar=True, agora
         if dest != data_ref:
             partes_map[key]['adiadas'].append(meal)
 
+    _add('desjejum', 'fl_desjejum', fl_desjejum)
     _add('almoco', 'fl_almoco', fl_almoco)
     _add('jantar', 'fl_jantar', fl_jantar)
 
@@ -6037,6 +6068,77 @@ MSG_ACOMP_SO_SAIDA_MAPA = (
 )
 
 
+def _nome_acompanhante_chave(row):
+    return (getattr(row, 'nome_acompanhante', None) or '').strip().lower()
+
+
+def _corte_exclusao_acompanhante(dias_chave, ultima_ativa):
+    """Primeiro dia de exclusão manual depois da última linha ativa.
+
+    A partir dele o lançamento não volta sozinho enquanto o paciente segue no mapa.
+    """
+    exclusoes = [
+        d for d, r in (dias_chave or {}).items()
+        if d is not None
+        and not getattr(r, 'ativo', False)
+        and (getattr(r, 'motivo_saida', None) or '') == 'Exclusão'
+        and (ultima_ativa is None or d > ultima_ativa)
+    ]
+    if not exclusoes:
+        return None
+    return min(exclusoes)
+
+
+def excluir_lancamento_acompanhante(row):
+    """Baixa o lançamento mesmo com paciente no mapa e encerra as cópias seguintes.
+
+    A linha do dia fica inativa (não é recriada). Se não houver outro lançamento
+    ativo do mesmo acompanhante nesse dia, as cópias futuras também saem.
+    """
+    if not row:
+        return 0
+    data_ref = row.data_refeicao or date.today()
+    row.ativo = False
+    row.data_saida = data_ref
+    row.motivo_saida = 'Exclusão'
+    qtd = 1
+    if not row.paciente_id:
+        return qtd
+    nome = _nome_acompanhante_chave(row)
+    if not nome:
+        return qtd
+    irmaos = (
+        NutRefeicaoAcompanhante.query
+        .filter(
+            NutRefeicaoAcompanhante.id != row.id,
+            NutRefeicaoAcompanhante.paciente_id == row.paciente_id,
+            NutRefeicaoAcompanhante.ativo.is_(True),
+            NutRefeicaoAcompanhante.data_refeicao == data_ref,
+        )
+        .all()
+    )
+    if any(_nome_acompanhante_chave(r) == nome for r in irmaos):
+        return qtd
+    futuros = (
+        NutRefeicaoAcompanhante.query
+        .filter(
+            NutRefeicaoAcompanhante.id != row.id,
+            NutRefeicaoAcompanhante.paciente_id == row.paciente_id,
+            NutRefeicaoAcompanhante.ativo.is_(True),
+            NutRefeicaoAcompanhante.data_refeicao > data_ref,
+        )
+        .all()
+    )
+    for outro in futuros:
+        if _nome_acompanhante_chave(outro) != nome:
+            continue
+        outro.ativo = False
+        outro.data_saida = data_ref
+        outro.motivo_saida = 'Exclusão'
+        qtd += 1
+    return qtd
+
+
 def _chave_acompanhante(row):
     """Identidade estável do lançamento (paciente + nome) para copiar entre dias."""
     nome = (getattr(row, 'nome_acompanhante', None) or '').strip().lower()
@@ -6053,6 +6155,7 @@ def _clonar_acompanhante_no_dia(src, data_ref):
         refeicao=src.refeicao,
         quantidade=int(src.quantidade or 1),
         data_refeicao=data_ref,
+        fl_desjejum=False if src.fl_desjejum is None else bool(src.fl_desjejum),
         fl_almoco=True if src.fl_almoco is None else bool(src.fl_almoco),
         fl_jantar=True if src.fl_jantar is None else bool(src.fl_jantar),
         ativo=True,
@@ -6063,7 +6166,8 @@ def garantir_acompanhantes_do_dia(data_ref=None, commit=True):
     """Copia refeições de acompanhante para o dia (e preenche dias intermediários).
 
     Enquanto o paciente permanecer no mapa, o acompanhante aparece em cada dia
-    desde o lançamento até a saída com motivo — inclusive dias que foram pulados.
+    desde o lançamento até a saída — inclusive dias que foram pulados.
+    Uma exclusão manual interrompe a cópia a partir daquele dia.
     """
     data_ref = data_ref or date.today()
     since = data_ref - timedelta(days=_MAPA_LOOKBACK_DIAS)
@@ -6140,8 +6244,12 @@ def garantir_acompanhantes_do_dia(data_ref=None, commit=True):
         inicio = src.data_refeicao
         if inicio is None:
             inicio = min(dias_mapa)
+        dias_chave = por_chave_dias.get(key) or {}
+        corte = _corte_exclusao_acompanhante(dias_chave, src.data_refeicao)
         for dia in sorted(dias_mapa):
             if dia < inicio or dia > data_ref:
+                continue
+            if corte and dia >= corte:
                 continue
             existentes_dia = por_chave_dias.get(key) or {}
             if dia in existentes_dia:
@@ -7303,8 +7411,9 @@ def _somar_acompanhantes_faturamento(blocos, totais_gerais, data_de, data_ate, c
         .all()
     )
     flag_map = {
-        'almoco': 'fl_almoco',
-        'jantar': 'fl_jantar',
+        'desjejum': ('fl_desjejum', False),
+        'almoco': ('fl_almoco', True),
+        'jantar': ('fl_jantar', True),
     }
     for a in rows:
         data_ref = a.data_refeicao or data_de
@@ -7315,11 +7424,11 @@ def _somar_acompanhantes_faturamento(blocos, totais_gerais, data_de, data_ate, c
         clinica = _clinica_para_acompanhante(a, data_ref, clinica_por_paciente_dia)
         data_key = data_ref.isoformat()
         qtd = max(int(a.quantidade or 1), 1)
-        for ref_key, attr in flag_map.items():
+        for ref_key, (attr, legado) in flag_map.items():
             marcado = getattr(a, attr, None)
-            # legado sem coluna: conta almoco e jantar
+            # legado sem coluna: conta almoco e jantar; desjejum só se marcado
             if marcado is None:
-                ativo_flag = True
+                ativo_flag = legado
             else:
                 ativo_flag = bool(marcado)
             if not ativo_flag:
@@ -7587,6 +7696,16 @@ def _indexes_precos_faturamento():
         if desc not in produtos_por_nome or pm > produtos_por_nome[desc]:
             produtos_por_nome[desc] = pm
 
+    try:
+        for extra in NutExtra.query.all():
+            desc = _norm_nome_preco(extra.nome)
+            val = float(extra.valor or 0)
+            if not desc or val <= 0:
+                continue
+            produtos_por_nome[desc] = val
+    except Exception:
+        pass
+
     return {
         'dietas_por_nome': dietas_por_nome,
         'dietas_com_preco': dietas_com_preco,
@@ -7851,6 +7970,7 @@ def relatorio_faturamento_valores(data_de, data_ate, incluir_saidas=False):
         )
         qtd = max(int(a.quantidade or 1), 1)
         flags = {
+            'desjejum': bool(a.fl_desjejum) if a.fl_desjejum is not None else False,
             'almoco': bool(a.fl_almoco) if a.fl_almoco is not None else True,
             'jantar': bool(a.fl_jantar) if a.fl_jantar is not None else True,
         }
@@ -7894,6 +8014,7 @@ def relatorio_faturamento_valores(data_de, data_ate, incluir_saidas=False):
         )
         qtd = max(int(f.quantidade or 1), 1)
         flags = {
+            'desjejum': bool(f.fl_desjejum) if f.fl_desjejum is not None else False,
             'almoco': bool(f.fl_almoco) if f.fl_almoco is not None else True,
             'jantar': bool(f.fl_jantar) if f.fl_jantar is not None else True,
         }
@@ -8599,6 +8720,8 @@ def totalizacao_dietas_refeicoes(
     """Dietas do mapa, acompanhantes e funcionários, com uma coluna por clínica.
 
     Uma página por refeição, no formato da totalização do consumo.
+    Acompanhantes e funcionários entram em desjejum, almoço e jantar conforme
+    a marcação do cadastro. Os demais horários vêm só do mapa.
     """
     data_ref = data_ref or date.today()
     meals = _meals_escolhidos(horarios)
@@ -8920,10 +9043,12 @@ def _funcionarios_do_dia(data_ref):
 
 
 def _refeicao_extra_vale(row, meal):
-    """Acompanhante e funcionário só têm almoço e jantar."""
-    if meal not in ('almoco', 'jantar'):
+    """Acompanhante e funcionário têm desjejum, almoço e jantar."""
+    if meal not in ('desjejum', 'almoco', 'jantar'):
         return False
     flag = getattr(row, MEAL_FLAG_FIELD[meal], None)
+    if meal == 'desjejum':
+        return False if flag is None else bool(flag)
     return True if flag is None else bool(flag)
 
 

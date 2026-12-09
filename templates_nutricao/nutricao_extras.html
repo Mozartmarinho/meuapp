@@ -1,0 +1,263 @@
+{% extends "base_nutricao.html" %}
+{% block content %}
+<div class="extra-cadastro">
+<div class="page-header">
+  <h1>Cadastro de Extras</h1>
+  <p>Produto com nome e valor. Só fica ativo quem deve aparecer em Adicionar extra.</p>
+</div>
+
+<div class="card extra-panel">
+  <div class="extra-toolbar">
+    <div class="extra-actions">
+      <button class="btn btn-primary btn-sm" type="button" onclick="novoItem()" title="Novo"><i class="fas fa-plus"></i></button>
+    </div>
+
+    <div class="extra-filters">
+      <label class="form-label" for="filtroNome">Localizar</label>
+      <input class="form-control" id="filtroNome" placeholder="Nome do produto" oninput="renderGrid()">
+      <label class="form-label" for="filtroAtivo">Situação</label>
+      <select class="form-control" id="filtroAtivo" onchange="renderGrid()">
+        <option value="">Todos</option>
+        <option value="1">Ativos</option>
+        <option value="0">Inativos</option>
+      </select>
+    </div>
+
+    <div class="extra-modos">
+      <button type="button" class="modo-btn active" title="Extras">
+        <i class="fas fa-plus-circle"></i>
+        <span>Extras</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="table-container extra-grid">
+    <table class="data-table" id="gridPrincipal">
+      <thead>
+        <tr>
+          <th>Nome <strong class="extra-marca">(adicionar Extra)</strong></th>
+          <th class="col-num">Valor</th>
+          <th class="col-check">Ativo</th>
+          <th class="col-acoes">Ações</th>
+        </tr>
+      </thead>
+      <tbody id="gridBody"></tbody>
+    </table>
+  </div>
+</div>
+</div>
+
+<style>
+.extra-marca { color: #dc2626; font-weight: 800; }
+.extra-cadastro .page-header { margin-bottom: 1rem; }
+.extra-cadastro .page-header h1 { font-size: clamp(1.12rem, 2vw, 1.52rem); }
+.extra-cadastro .page-header p { font-size: 0.76rem; margin-top: 0.2rem; }
+.extra-cadastro .btn { gap: 0.32rem; padding: 0.56rem 1rem; font-size: 0.76rem; border-radius: 0.3rem; }
+.extra-cadastro .btn-sm { padding: 0.32rem 0.6rem; font-size: 0.68rem; }
+.extra-cadastro .btn-ghost { padding: 0.28rem 0.4rem; }
+.extra-cadastro .form-label { font-size: 0.72rem; margin-bottom: 0; }
+.extra-cadastro .form-control {
+  padding: 0.48rem 0.6rem;
+  font-size: 0.8rem;
+  border-radius: 0.3rem;
+  min-height: 0;
+  height: auto;
+  line-height: 1.25;
+}
+.extra-cadastro .form-control:focus { box-shadow: 0 0 0 2px rgba(27, 79, 156, 0.15); }
+.extra-cadastro .data-table { font-size: 0.72rem; }
+.extra-cadastro .data-table th,
+.extra-cadastro .data-table td { padding: 0.28rem 0.4rem; font-size: 0.72rem; line-height: 1.2; }
+.extra-cadastro .data-table th { font-size: 0.68rem; }
+.extra-cadastro .extra-actions .btn-sm { padding: 0.24rem 0.36rem; }
+.extra-cadastro .extra-actions .btn-sm i { font-size: 0.72rem; }
+.extra-cadastro input[type="checkbox"] { width: 0.72rem; height: 0.72rem; margin: 0; }
+.extra-panel { padding: 0.72rem 0.8rem 0.96rem; }
+.extra-toolbar {
+  display:flex; flex-wrap:wrap; gap:0.6rem 0.8rem; align-items:flex-end;
+  margin-bottom:0.72rem;
+}
+.extra-actions { display:flex; gap:0.24rem; align-items:center; }
+.extra-filters {
+  display:flex; flex-wrap:wrap; gap:0.32rem 0.48rem; align-items:center;
+}
+.extra-filters .form-control { width:auto; min-width:140px; padding: 0.32rem 0.48rem; font-size: 0.76rem; }
+.extra-modos { display:flex; gap:0.36rem; margin-left:auto; }
+.modo-btn {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:0.2rem; min-width:62px; padding:0.44rem 0.52rem;
+  border:1px solid #cbd5e1; border-radius:6px; background:#fff;
+  color:#334155; font-size:0.6rem; font-weight:700; cursor:default;
+}
+.modo-btn i { font-size:0.92rem; color:#64748b; }
+.modo-btn.active {
+  border-color:#0f2a5c; background:#0f2a5c; color:#fff;
+}
+.modo-btn.active i { color:#c5e078; }
+.extra-grid {
+  box-shadow:none; border:1px solid #e2e8f0; border-radius:6px;
+  max-height:560px; overflow:auto;
+}
+#gridBody tr.selected { background:#e8f0ff; }
+#gridBody tr { cursor:pointer; }
+#gridBody tr.inativo td { color:#94a3b8; }
+.col-num { text-align:right; font-variant-numeric:tabular-nums; width:120px; }
+.col-check { text-align:center; width:72px; }
+.col-acoes { width:72px; white-space:nowrap; text-align:center; }
+.col-acoes .btn { padding: 0.12rem 0.28rem; }
+#modalOverlay .modal-dialog { max-width: 560px; }
+#modalOverlay .modal-header { padding: 0.92rem 1rem 0; gap: 0.6rem; }
+#modalOverlay .modal-header h2 { font-size: 0.96rem; }
+#modalOverlay .modal-close { font-size: 1.2rem; }
+#modalOverlay .modal-body { padding: 0.8rem 1rem 0.92rem; }
+#modalOverlay .modal-footer { gap: 0.4rem; padding: 0.8rem 1rem; }
+#modalOverlay .form-label { font-size: 0.72rem; margin-bottom: 0.16rem; }
+#modalOverlay .form-control {
+  padding: 0.48rem 0.6rem;
+  font-size: 0.8rem;
+  border-radius: 0.3rem;
+  min-height: 0;
+  height: auto;
+  line-height: 1.25;
+}
+#modalOverlay .form-control:focus { box-shadow: 0 0 0 2px rgba(27, 79, 156, 0.15); }
+#modalOverlay .form-group { margin-bottom: 0.56rem; }
+#modalOverlay .btn { gap: 0.32rem; padding: 0.56rem 1rem; font-size: 0.76rem; border-radius: 0.3rem; }
+#modalOverlay .extra-check {
+  display:flex; align-items:center; gap:0.4rem; margin:0.2rem 0 0;
+  font-size:0.72rem; font-weight:600; color:#334155;
+}
+#modalOverlay .extra-valor { max-width: 180px; }
+</style>
+
+<script>
+const ITENS = {{ extras|tojson }};
+let selectedId = null;
+let cadastroId = null;
+
+function fmt(n){
+  const v = Number((n===null||n===undefined||n==='') ? 0 : n);
+  return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function esc(s){
+  return String(s??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+}
+
+function filtrados(){
+  const q = (document.getElementById('filtroNome')?.value || '').trim().toUpperCase();
+  const sit = document.getElementById('filtroAtivo')?.value || '';
+  return ITENS.filter(p => {
+    if (q && !String(p.nome || '').toUpperCase().includes(q)) return false;
+    if (sit === '1' && p.ativo === false) return false;
+    if (sit === '0' && p.ativo !== false) return false;
+    return true;
+  });
+}
+
+function acoesHtml(id){
+  return `<td class="col-acoes" onclick="event.stopPropagation()">
+    <button class="btn btn-ghost btn-sm" type="button" title="Editar" onclick="editarLinha(${id})"><i class="fas fa-edit"></i></button>
+    <button class="btn btn-ghost btn-sm" type="button" title="Desativar" onclick="excluirLinha(${id})"><i class="fas fa-trash"></i></button>
+  </td>`;
+}
+
+function renderGrid(){
+  const body = document.getElementById('gridBody');
+  const lista = filtrados();
+  body.innerHTML = lista.map(p => {
+    const sel = selectedId === p.id ? 'selected' : '';
+    const off = p.ativo === false ? 'inativo' : '';
+    return `<tr class="${sel} ${off}" data-id="${p.id}" onclick="selecionar(${p.id})">
+      <td>${esc(p.nome)}</td>
+      <td class="col-num">${fmt(p.valor)}</td>
+      <td class="col-check">${p.ativo !== false ? '✓' : ''}</td>
+      ${acoesHtml(p.id)}
+    </tr>`;
+  }).join('') || '<tr><td colspan="4" style="text-align:center;color:#64748b;padding:0.96rem;">Nenhum registro.</td></tr>';
+}
+
+function selecionar(id){
+  selectedId = id;
+  renderGrid();
+}
+
+function prepararFooterModal(){
+  document.getElementById('modalConfirmBtn').innerHTML = '<i class="fas fa-save"></i> Gravar';
+  const sec = document.querySelector('#modalFooter .btn-secondary');
+  if (sec) sec.innerHTML = '<i class="fas fa-door-open"></i> Fechar';
+}
+
+function htmlExtra(item){
+  const p = item || { nome: '', valor: 0, ativo: true };
+  return `
+    <div class="form-group">
+      <label class="form-label" for="fNome">Nome <strong class="extra-marca">(adicionar Extra)</strong></label>
+      <input class="form-control" id="fNome" value="${esc(p.nome||'')}" placeholder="Nome do produto" autofocus>
+    </div>
+    <div class="form-group extra-valor">
+      <label class="form-label" for="fValor">Valor</label>
+      <input class="form-control" id="fValor" type="number" step="0.01" min="0" value="${p.valor != null ? p.valor : 0}">
+    </div>
+    <label class="extra-check"><input type="checkbox" id="fAtivo" ${p.ativo !== false ? 'checked' : ''}> Ativo — aparece em extras</label>`;
+}
+
+function abrirCadastro(item){
+  cadastroId = item && item.id ? item.id : null;
+  abrirModal(cadastroId ? 'Editar extra' : 'Novo extra', htmlExtra(item), 'Gravar', gravarCadastro);
+  prepararFooterModal();
+  setTimeout(() => document.getElementById('fNome')?.focus(), 40);
+}
+
+function novoItem(){
+  abrirCadastro(null);
+}
+
+function editarLinha(id){
+  const item = ITENS.find(x => x.id === id);
+  if (!item){ showToast('Registro não encontrado','error'); return; }
+  selectedId = id;
+  renderGrid();
+  abrirCadastro(item);
+}
+
+function collect(){
+  return {
+    nome: (document.getElementById('fNome')?.value || '').trim().toUpperCase(),
+    valor: parseFloat(document.getElementById('fValor')?.value) || 0,
+    ativo: !!document.getElementById('fAtivo')?.checked,
+  };
+}
+
+async function gravarCadastro(){
+  const body = collect();
+  if (!body.nome){ showToast('Informe o nome do produto','error'); return; }
+  const url = cadastroId ? `/nutricao/api/extras/${cadastroId}` : '/nutricao/api/extras';
+  const method = cadastroId ? 'PUT' : 'POST';
+  const r = await fetch(url, { method, headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok || j.ok === false){ showToast((j && j.error) || 'Falha ao gravar','error'); return; }
+  showToast(cadastroId ? 'Extra atualizado' : 'Extra cadastrado','success');
+  fecharModal();
+  setTimeout(() => location.reload(), 350);
+}
+
+async function excluirLinha(id){
+  const item = ITENS.find(x => x.id === id);
+  if (!item){ showToast('Nenhum extra selecionado','error'); return; }
+  if (!confirm('Desativar este extra? Ele deixa de aparecer em Adicionar extra.')) return;
+  const r = await fetch(`/nutricao/api/extras/${id}`, { method:'DELETE' });
+  const j = await r.json();
+  if (!r.ok || j.ok === false){ showToast((j && j.error) || 'Falha ao desativar','error'); return; }
+  showToast('Extra desativado','success');
+  setTimeout(() => location.reload(), 350);
+}
+
+document.addEventListener('keydown', function(e){
+  if (e.key !== 'Escape') return;
+  const ov = document.getElementById('modalOverlay');
+  if (ov && ov.style.display === 'flex') fecharModal();
+});
+
+renderGrid();
+</script>
+{% endblock %}

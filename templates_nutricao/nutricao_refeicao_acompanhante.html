@@ -35,6 +35,7 @@
           <th>Nome acompanhante</th>
           <th>Nome paciente</th>
           <th>Refeição (dieta vinculada)</th>
+          <th class="col-flag" title="Desjejum">D</th>
           <th class="col-flag" title="Almoço">A</th>
           <th class="col-flag" title="Jantar">J</th>
           <th style="width:100px">Quantidade</th>
@@ -50,12 +51,13 @@
             data-dieta-id="{{ a.dieta_id or '' }}"
             data-refeicao="{{ a.refeicao or '' }}"
             data-quantidade="{{ a.quantidade if a.quantidade is not none else 1 }}"
+            data-fl-desjejum="{{ 1 if a.fl_desjejum else 0 }}"
             data-fl-almoco="{{ 1 if a.fl_almoco else 0 }}"
-            data-fl-jantar="{{ 1 if a.fl_jantar else 0 }}"
-            data-exclusao-bloqueada="{{ 1 if a.exclusao_bloqueada else 0 }}">
+            data-fl-jantar="{{ 1 if a.fl_jantar else 0 }}">
           <td><strong>{{ a.nome_acompanhante }}</strong></td>
           <td>{{ a.nome_paciente or '-' }}</td>
           <td><span class="status status-info">{{ a.refeicao or '-' }}</span></td>
+          <td class="col-flag">{% if a.fl_desjejum %}<i class="fas fa-check"></i>{% endif %}</td>
           <td class="col-flag">{% if a.fl_almoco %}<i class="fas fa-check"></i>{% endif %}</td>
           <td class="col-flag">{% if a.fl_jantar %}<i class="fas fa-check"></i>{% endif %}</td>
           <td>{{ a.quantidade if a.quantidade is not none else 1 }}</td>
@@ -63,21 +65,14 @@
             <button class="btn btn-ghost btn-sm" type="button" onclick="editarAcompLinha(this)" title="Editar">
               <i class="fas fa-edit"></i>
             </button>
-            {% if a.exclusao_bloqueada %}
-            <button class="btn btn-ghost btn-sm" type="button" disabled
-                    title="Só é removido quando o paciente sair do mapa (alta, óbito ou transferência)">
-              <i class="fas fa-trash" style="opacity:.35"></i>
-            </button>
-            {% else %}
             <button class="btn btn-ghost btn-sm" type="button" onclick="excluirAcomp({{ a.id }})" title="Excluir">
               <i class="fas fa-trash"></i>
             </button>
-            {% endif %}
           </td>
         </tr>
         {% else %}
         <tr id="linhaVazia">
-          <td colspan="7" style="text-align:center;color:#6B7280;">Nenhum acompanhante neste dia.</td>
+          <td colspan="8" style="text-align:center;color:#6B7280;">Nenhum acompanhante neste dia.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -177,8 +172,12 @@ function alterarData(delta){
   location.href = '{{ url_for("nutricao.refeicao_acompanhante") }}?data=' + encodeURIComponent(formatDateISO(dataAtual));
 }
 
-function _avisoLimiteAcomp(flA, flJ){
+function _avisoLimiteAcomp(flD, flA, flJ){
   const msgs = [];
+  if (flD && LANCAMENTO_INFO?.desjejum?.apos_limite) {
+    msgs.push(LANCAMENTO_INFO.desjejum.aviso
+      || 'A refeição será lançada para o dia seguinte (Desjejum).');
+  }
   if (flA && LANCAMENTO_INFO?.almoco?.apos_limite) {
     msgs.push(LANCAMENTO_INFO.almoco.aviso
       || 'A refeição será lançada para o dia seguinte (Almoço).');
@@ -195,9 +194,10 @@ function _avisoLimiteAcomp(flA, flJ){
 function _atualizarAvisoModalAcomp(){
   const box = document.getElementById('ac-aviso-limite');
   if (!box) return;
+  const flD = !!document.getElementById('ac-fl-desjejum')?.checked;
   const flA = !!document.getElementById('ac-fl-almoco')?.checked;
   const flJ = !!document.getElementById('ac-fl-jantar')?.checked;
-  const msg = _avisoLimiteAcomp(flA, flJ);
+  const msg = _avisoLimiteAcomp(flD, flA, flJ);
   if (msg) {
     box.hidden = false;
     box.textContent = msg;
@@ -246,13 +246,14 @@ function abrirAcomp(data){
   const qtd = (data && data.quantidade != null && data.quantidade !== '') ? data.quantidade : 1;
   const pacienteId = data && data.paciente_id ? data.paciente_id : '';
   const pacienteNome = (data && data.nome_paciente) || '';
+  const flD = !!(data && data.fl_desjejum);
   const flA = data && data.fl_almoco === false ? false : true;
   const flJ = data && data.fl_jantar === false ? false : true;
   const html = `
     <div class="form-group"><label class="form-label">Nome acompanhante *</label>
       <input class="form-control" id="ac-nome" value="${escHtml((data && data.nome_acompanhante) || '')}"></div>
-    <div class="form-group"><label class="form-label">Nome paciente *</label>
-      <select class="form-control" id="ac-paciente" ${isEdit ? '' : 'required'}>
+    <div class="form-group"><label class="form-label">Nome paciente</label>
+      <select class="form-control" id="ac-paciente">
         <option value="">Selecione</option>
         ${pacientesOpts(pacienteId)}
         ${isEdit && pacienteId && !(PACIENTES_ACOMP || []).some(p => String(p.id) === String(pacienteId))
@@ -269,6 +270,7 @@ function abrirAcomp(data){
     <div class="form-group">
       <label class="form-label">Refeições *</label>
       <div class="flags-refeicao">
+        <label><input type="checkbox" id="ac-fl-desjejum" ${flD ? 'checked' : ''}> Desjejum</label>
         <label><input type="checkbox" id="ac-fl-almoco" ${flA ? 'checked' : ''}> Almoço</label>
         <label><input type="checkbox" id="ac-fl-jantar" ${flJ ? 'checked' : ''}> Jantar</label>
       </div>
@@ -280,6 +282,7 @@ function abrirAcomp(data){
   window._editAcompId = isEdit ? data.id : null;
   abrirModal(isEdit ? 'Editar refeição acompanhante' : 'Nova refeição acompanhante', html, isEdit ? 'Atualizar' : 'Salvar', salvarAcomp);
   setTimeout(() => {
+    document.getElementById('ac-fl-desjejum')?.addEventListener('change', _atualizarAvisoModalAcomp);
     document.getElementById('ac-fl-almoco')?.addEventListener('change', _atualizarAvisoModalAcomp);
     document.getElementById('ac-fl-jantar')?.addEventListener('change', _atualizarAvisoModalAcomp);
     _atualizarAvisoModalAcomp();
@@ -297,6 +300,7 @@ function editarAcompLinha(btn){
     dieta_id: tr.dataset.dietaId || '',
     refeicao: tr.dataset.refeicao || '',
     quantidade: tr.dataset.quantidade || 1,
+    fl_desjejum: tr.dataset.flDesjejum === '1',
     fl_almoco: tr.dataset.flAlmoco !== '0',
     fl_jantar: tr.dataset.flJantar !== '0'
   });
@@ -309,12 +313,12 @@ async function salvarAcomp(){
   const dietaId = sel?.value || '';
   const refeicao = sel?.selectedOptions?.[0]?.dataset?.nome || sel?.selectedOptions?.[0]?.textContent || '';
   const quantidade = parseInt(document.getElementById('ac-quantidade')?.value, 10);
+  const flDesjejum = !!document.getElementById('ac-fl-desjejum')?.checked;
   const flAlmoco = !!document.getElementById('ac-fl-almoco')?.checked;
   const flJantar = !!document.getElementById('ac-fl-jantar')?.checked;
   if (!nome){ showToast('Nome do acompanhante é obrigatório','error'); return; }
-  if (!pacienteId){ showToast('Selecione o paciente','error'); return; }
   if (!dietaId && !refeicao){ showToast('Selecione uma dieta','error'); return; }
-  if (!flAlmoco && !flJantar){ showToast('Marque Almoço e/ou Jantar','error'); return; }
+  if (!flDesjejum && !flAlmoco && !flJantar){ showToast('Marque Desjejum, Almoço e/ou Jantar','error'); return; }
   if (!Number.isFinite(quantidade) || quantidade < 1){
     showToast('Quantidade deve ser um número >= 1','error'); return;
   }
@@ -331,6 +335,7 @@ async function salvarAcomp(){
       refeicao,
       quantidade,
       data_refeicao: formatDateISO(dataAtual),
+      fl_desjejum: flDesjejum,
       fl_almoco: flAlmoco,
       fl_jantar: flJantar
     })
@@ -358,11 +363,7 @@ async function excluirAcomp(id){
   const r = await fetch(`/nutricao/api/refeicao-acompanhantes/${id}`, { method:'DELETE' });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.ok === false){
-    showToast(
-      (j && j.error) ||
-      'A refeição do acompanhante só é removida quando o paciente sair do mapa.',
-      'error'
-    );
+    showToast((j && j.error) || 'Falha ao excluir', 'error');
     return;
   }
   showToast('Acompanhante excluído','success');
