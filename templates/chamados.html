@@ -306,13 +306,20 @@
                     </div>
                     {% endif %}
                     <div class="form-group">
-                        <label for="at_setor">Setor</label>
-                        <select id="at_setor" name="setor_destino">
-                            <option value="">Selecione...</option>
-                            {% for setor in setores %}
-                            <option value="{{ setor }}">{{ setor }}</option>
-                            {% endfor %}
-                        </select>
+                        <label for="atSetorBtn">Setor</label>
+                        <div class="setor-pick">
+                            <select id="at_setor" name="setor_destino" class="setor-pick-native" tabindex="-1" aria-hidden="true">
+                                <option value="">Selecione...</option>
+                                {% for setor in setores %}
+                                <option value="{{ setor }}">{{ setor }}</option>
+                                {% endfor %}
+                            </select>
+                            <button type="button" class="setor-pick-btn" id="atSetorBtn" aria-haspopup="listbox" aria-expanded="false">
+                                <span id="atSetorBtnLabel">Selecione...</span>
+                                <span class="setor-pick-caret" aria-hidden="true"></span>
+                            </button>
+                            <div class="setor-pick-menu" id="atSetorMenu" role="listbox" hidden></div>
+                        </div>
                         <span class="at-hint" id="atSetorApiHint" hidden>Obra e Elétrica não precisam de técnico. A OS, o que precisa fazer, a foto e a data seguem para a integração.</span>
                     </div>
                     <div class="form-group">
@@ -633,6 +640,81 @@
     font-size: 0.76rem;
     font-weight: 800;
     color: var(--gray-800);
+}
+.setor-pick { position: relative; }
+.nc-dialog .setor-pick select.setor-pick-native {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    border: 0;
+    pointer-events: none;
+}
+.setor-pick-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    text-align: left;
+    background: #fff;
+    border: 1px solid var(--gray-300);
+    border-radius: 0.3rem;
+    padding: 0.48rem 0.6rem;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    font-family: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+.setor-pick-btn:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 3px rgba(27, 79, 156, 0.15);
+}
+.setor-pick-caret {
+    width: 0;
+    height: 0;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid #334155;
+    flex-shrink: 0;
+}
+.setor-api {
+    color: var(--primary-color);
+    font-weight: 800;
+    margin-left: 0.28rem;
+}
+.setor-pick-menu {
+    position: fixed;
+    z-index: 1400;
+    background: #fff;
+    border: 1px solid #94a3b8;
+    box-shadow: 0 4px 16px rgba(15, 42, 86, 0.18);
+    overflow-y: auto;
+    padding: 2px 0;
+}
+.setor-pick-opt {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: #fff;
+    border: 0;
+    padding: 0.28rem 0.55rem;
+    font-size: 0.8rem;
+    font-family: inherit;
+    color: #111827;
+    cursor: pointer;
+    line-height: 1.35;
+}
+.setor-pick-opt:hover,
+.setor-pick-opt:focus {
+    background: #e8f1fc;
+    color: #111827;
+    outline: none;
 }
 .at-fotos { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
 .at-fotos img {
@@ -1289,6 +1371,7 @@ body.modal-open { overflow: hidden; }
         limparFotosEnc();
         limparEstoqueUsos();
         fecharConsultaEstoque();
+        fecharMenuSetor();
         if (btnEncaminhar) btnEncaminhar.innerHTML = '<i class="fas fa-share"></i> Encaminhar';
         if (btnFinalizar) btnFinalizar.innerHTML = '<i class="fas fa-check-circle"></i> Finalizar chamado';
     }
@@ -1425,6 +1508,7 @@ body.modal-open { overflow: hidden; }
             btnEncaminhar.innerHTML = '<i class="fas fa-share"></i> Encaminhar para integração';
         }
         sincronizarReagendamento();
+        sincronizarSetorPick();
     }
 
     function foldSetor(valor) {
@@ -1434,6 +1518,132 @@ body.modal-open { overflow: hidden; }
     function setorIntegracao(valor) {
         const chave = foldSetor(valor);
         return chave === 'obra' || chave === 'eletrica' || chave === 'eletrico';
+    }
+
+    function escHtmlSetor(valor) {
+        return String(valor == null ? '' : valor).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function htmlSetor(valor, texto) {
+        const nome = escHtmlSetor(texto || 'Selecione...');
+        if (setorIntegracao(valor)) {
+            return nome + ' <strong class="setor-api">(integração meusgs)</strong>';
+        }
+        return nome;
+    }
+
+    function sincronizarSetorPick() {
+        const sel = document.getElementById('at_setor');
+        const label = document.getElementById('atSetorBtnLabel');
+        const menu = document.getElementById('atSetorMenu');
+        if (!sel || !label) return;
+        const atual = sel.options[sel.selectedIndex];
+        label.innerHTML = htmlSetor(sel.value, atual ? atual.textContent : 'Selecione...');
+        if (!menu) return;
+        menu.querySelectorAll('.setor-pick-opt').forEach(function (item) {
+            item.setAttribute('aria-selected', item.dataset.value === sel.value ? 'true' : 'false');
+        });
+    }
+
+    function fecharMenuSetor() {
+        const menu = document.getElementById('atSetorMenu');
+        const btn = document.getElementById('atSetorBtn');
+        if (menu) menu.hidden = true;
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function posicionarMenuSetor() {
+        const btn = document.getElementById('atSetorBtn');
+        const menu = document.getElementById('atSetorMenu');
+        if (!btn || !menu || menu.hidden) return;
+        const r = btn.getBoundingClientRect();
+        const espacoAbaixo = window.innerHeight - r.bottom;
+        const abrirParaCima = espacoAbaixo < 140 && r.top > espacoAbaixo;
+        menu.style.left = r.left + 'px';
+        menu.style.width = r.width + 'px';
+        if (abrirParaCima) {
+            const altura = Math.min(220, Math.max(80, r.top - 8));
+            menu.style.maxHeight = altura + 'px';
+            menu.style.top = Math.max(8, r.top - altura - 2) + 'px';
+        } else {
+            menu.style.maxHeight = Math.min(220, Math.max(80, espacoAbaixo - 8)) + 'px';
+            menu.style.top = (r.bottom + 2) + 'px';
+        }
+    }
+
+    function abrirMenuSetor() {
+        const menu = document.getElementById('atSetorMenu');
+        const btn = document.getElementById('atSetorBtn');
+        if (!menu || !btn) return;
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+        posicionarMenuSetor();
+        const atual = menu.querySelector('[aria-selected="true"]') || menu.querySelector('.setor-pick-opt');
+        if (atual) atual.focus();
+    }
+
+    function iniciarSetorPick() {
+        const sel = document.getElementById('at_setor');
+        const btn = document.getElementById('atSetorBtn');
+        const menu = document.getElementById('atSetorMenu');
+        if (!sel || !btn || !menu) return;
+        document.body.appendChild(menu);
+        menu.innerHTML = '';
+        Array.prototype.forEach.call(sel.options, function (opt) {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'setor-pick-opt';
+            item.setAttribute('role', 'option');
+            item.dataset.value = opt.value;
+            item.innerHTML = htmlSetor(opt.value, opt.textContent);
+            item.addEventListener('click', function () {
+                sel.value = opt.value;
+                sel.dispatchEvent(new Event('change', { bubbles: true }));
+                fecharMenuSetor();
+                btn.focus();
+            });
+            menu.appendChild(item);
+        });
+        btn.addEventListener('click', function () {
+            if (menu.hidden) abrirMenuSetor();
+            else fecharMenuSetor();
+        });
+        btn.addEventListener('keydown', function (ev) {
+            if (ev.key === 'ArrowDown' || ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault();
+                abrirMenuSetor();
+            }
+        });
+        menu.addEventListener('keydown', function (ev) {
+            const items = Array.prototype.slice.call(menu.querySelectorAll('.setor-pick-opt'));
+            const i = items.indexOf(document.activeElement);
+            if (ev.key === 'ArrowDown') {
+                ev.preventDefault();
+                (items[i + 1] || items[0]).focus();
+            } else if (ev.key === 'ArrowUp') {
+                ev.preventDefault();
+                (items[i - 1] || items[items.length - 1]).focus();
+            } else if (ev.key === 'Escape') {
+                ev.preventDefault();
+                ev.stopPropagation();
+                fecharMenuSetor();
+                btn.focus();
+            } else if (ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault();
+                if (document.activeElement) document.activeElement.click();
+            }
+        });
+        document.addEventListener('click', function (ev) {
+            if (menu.hidden) return;
+            if (ev.target.closest('#atSetorBtn') || ev.target.closest('#atSetorMenu')) return;
+            fecharMenuSetor();
+        });
+        window.addEventListener('resize', posicionarMenuSetor);
+        const corpo = document.querySelector('#modalAtender .modal-body');
+        if (corpo) corpo.addEventListener('scroll', posicionarMenuSetor);
+        sincronizarSetorPick();
     }
 
     function preencher(data) {
@@ -1655,6 +1865,11 @@ body.modal-open { overflow: hidden; }
     });
     document.addEventListener('keydown', function (ev) {
         if (ev.key !== 'Escape') return;
+        const menuSetor = document.getElementById('atSetorMenu');
+        if (menuSetor && !menuSetor.hidden) {
+            fecharMenuSetor();
+            return;
+        }
         if (estOverlay && !estOverlay.hidden) {
             fecharConsultaEstoque();
             return;
@@ -1668,6 +1883,7 @@ body.modal-open { overflow: hidden; }
     const selTecnicoAt = document.getElementById('at_tecnico');
     if (selTecnicoAt) selTecnicoAt.addEventListener('change', atualizarAcoes);
     document.getElementById('at_setor').addEventListener('change', atualizarAcoes);
+    iniciarSetorPick();
     document.getElementById('at_status').addEventListener('change', function () {
         document.getElementById('at_aguardar_peca').checked = this.value === 'Aguardar peça';
         atualizarAcoes();
