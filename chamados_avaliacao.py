@@ -36,7 +36,9 @@ _ALIASES['muitobom'] = (4, 'Muito bom')
 _ALIASES['muito-bom'] = (4, 'Muito bom')
 
 _PULAR = {'0', 'agora nao', 'agora não', 'pular', 'depois', 'não', 'nao'}
-_ETAPAS_LIVRES = {'idle', 'novo', '', 'wait_confirm', 'avaliacao'}
+# wait_confirm fica de fora: o "1" dessa pergunta significa continuar no setor,
+# e não a nota Péssimo de uma avaliação ainda pendente.
+_ETAPAS_LIVRES = {'idle', 'novo', '', 'avaliacao'}
 _MESES = (
     'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
     'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',

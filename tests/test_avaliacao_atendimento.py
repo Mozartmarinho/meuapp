@@ -20,6 +20,7 @@ from chamados_avaliacao import (  # noqa: E402
 from models import (  # noqa: E402
     Chamado,
     ChamadoAvaliacao,
+    ChamadoSetor,
     Cliente,
     Usuario,
     WhatsAppChamadoUsuario,
@@ -113,6 +114,7 @@ class AvaliacaoIntegracaoTest(unittest.TestCase):
         Chamado.query.delete()
         WhatsAppChamadoUsuario.query.delete()
         Usuario.query.delete()
+        ChamadoSetor.query.delete()
         Cliente.query.delete()
         db.session.commit()
         self.cli = Cliente(nome='Hospital Sul', ativo=True, habilitado_chamados=True)
@@ -182,6 +184,32 @@ class AvaliacaoIntegracaoTest(unittest.TestCase):
         db.session.refresh(avaliacao)
         self.assertEqual(avaliacao.nota, 4)
         self.assertEqual(avaliacao.rotulo, 'Muito bom')
+
+    def test_confirma_setor_nao_grava_pendente_como_pessimo(self):
+        chamado = self._chamado('OS910010', self.cli, self.tec)
+        setor = ChamadoSetor(nome='Manutenção Nutrição', ativo=True)
+        db.session.add(setor)
+        db.session.commit()
+        db.session.add(ChamadoAvaliacao(
+            chamado_id=chamado.id, tecnico_id=self.tec.id, cliente_id=self.cli.id,
+            telefone='5521988880000', token='tok-pendente',
+            criada_em=datetime(2026, 12, 10, 8, 0),
+        ))
+        db.session.add(WhatsAppChamadoUsuario(
+            telefone='5521988880000', nome='Rachel', etapa='wait_confirm',
+            cliente_id=self.cli.id, setor_id=setor.id,
+        ))
+        db.session.commit()
+
+        resp = process_inbound('21988880000', '1', sender=lambda *_args: {'ok': True})
+
+        self.assertFalse(resp.get('avaliacao'))
+        self.assertTrue(any('tipo de chamado' in m.lower() for m in resp['replies']))
+        self.assertFalse(any('Péssimo' in m for m in resp['replies']))
+        avaliacao = ChamadoAvaliacao.query.filter_by(chamado_id=chamado.id).one()
+        self.assertIsNone(avaliacao.nota)
+        usuario = WhatsAppChamadoUsuario.query.filter_by(telefone='5521988880000').one()
+        self.assertEqual(usuario.etapa, 'wait_tipo')
 
     def test_link_publico_e_filtro_do_relatorio(self):
         a = self._chamado('OS910002', self.cli, self.tec)
