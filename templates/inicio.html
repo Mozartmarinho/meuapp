@@ -397,6 +397,13 @@
             border-color: var(--brand-blue);
             box-shadow: 0 0 0 3px rgba(27, 79, 156, 0.14);
         }
+        .acessos-filtro-cliente select:disabled,
+        .portal-form select:disabled {
+            background: #eef3f9;
+            color: #0D2B5C;
+            cursor: not-allowed;
+            opacity: 1;
+        }
         .portal-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .acessos-visao { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: #35506f; font-size: 0.9rem; }
         .acessos-visao select {
@@ -842,12 +849,15 @@
                         <input type="search" id="acessos-filtro-nome" placeholder="Filtrar por nome" autocomplete="off" aria-label="Filtrar acessos por nome">
                     </div>
                     <label class="acessos-filtro-cliente">
-                        <select id="acessos-filtro-cliente" aria-label="Filtrar acessos por cliente">
+                        <select id="acessos-filtro-cliente" aria-label="Filtrar acessos por cliente"
+                            {% if acesso_cliente_fixo %}disabled data-cliente-fixo="{{ acesso_cliente_fixo }}" title="Hospital vinculado a este acesso"{% endif %}>
+                            {% if not acesso_cliente_fixo %}
                             <option value="">Filtrar por cliente</option>
                             <option value="__nenhum__">Sem cliente</option>
                             <option value="todos">Todos os clientes</option>
+                            {% endif %}
                             {% for c in clientes_acesso or [] %}
-                            <option value="{{ c.id }}">{{ c.nome }}</option>
+                            <option value="{{ c.id }}" {% if acesso_cliente_fixo == c.id %}selected{% endif %}>{{ c.nome }}</option>
                             {% endfor %}
                         </select>
                     </label>
@@ -956,13 +966,18 @@
                         </div>
                         <div class="form-group" style="grid-column:1/-1">
                             <label for="acesso-cliente">Cliente</label>
-                            <select id="acesso-cliente" name="cliente_id">
+                            <select id="acesso-cliente" name="cliente_id" {% if acesso_cliente_fixo %}disabled{% endif %}>
+                                {% if not acesso_cliente_fixo %}
                                 <option value="">— Nenhum —</option>
                                 <option value="todos">Todos os clientes</option>
+                                {% endif %}
                                 {% for c in clientes_acesso or [] %}
-                                <option value="{{ c.id }}">{{ c.nome }}</option>
+                                <option value="{{ c.id }}" {% if acesso_cliente_fixo == c.id %}selected{% endif %}>{{ c.nome }}</option>
                                 {% endfor %}
                             </select>
+                            {% if acesso_cliente_fixo %}
+                            <input type="hidden" name="cliente_id" id="acesso-cliente-fixo" value="{{ acesso_cliente_fixo }}">
+                            {% endif %}
                         </div>
                         <div class="form-group" style="display:flex;align-items:flex-end">
                             <label class="check">
@@ -1458,6 +1473,8 @@
 
         {% if usuario and usuario.pode_gerenciar_acessos() %}
         var ACESSOS = {{ (acessos_js|default([], true)) | tojson }};
+        var CLIENTE_FIXO = {{ (acesso_cliente_fixo or none) | tojson }};
+        var FILTRO_CLIENTE_KEY = 'sg-acessos-filtro-cliente';
         var CLIENTES = {{ (clientes_js|default([], true)) | tojson }};
         var SISTEMAS_MENUS = {{ sistemas | tojson }};
         var URL_NOVO = {{ url_for('main.novo_acesso') | tojson }};
@@ -1602,6 +1619,52 @@
                 .trim();
         }
 
+        function opcaoFiltroExiste(sel, value) {
+            if (!sel || value === undefined || value === null) return false;
+            var alvo = String(value);
+            for (var i = 0; i < sel.options.length; i++) {
+                if (sel.options[i].value === alvo) return true;
+            }
+            return false;
+        }
+
+        function restaurarFiltroCliente() {
+            var sel = document.getElementById('acessos-filtro-cliente');
+            if (!sel) return;
+            if (CLIENTE_FIXO) {
+                if (opcaoFiltroExiste(sel, CLIENTE_FIXO)) sel.value = String(CLIENTE_FIXO);
+                sel.disabled = true;
+                return;
+            }
+            var saved = '';
+            try { saved = localStorage.getItem(FILTRO_CLIENTE_KEY) || ''; } catch (e) { saved = ''; }
+            if (saved && opcaoFiltroExiste(sel, saved)) sel.value = saved;
+        }
+
+        function gravarFiltroCliente() {
+            if (CLIENTE_FIXO) return;
+            var sel = document.getElementById('acessos-filtro-cliente');
+            if (!sel) return;
+            try { localStorage.setItem(FILTRO_CLIENTE_KEY, sel.value || ''); } catch (e) { /* ignore */ }
+        }
+
+        function garantirClienteFixo() {
+            if (!CLIENTE_FIXO) return;
+            var cli = document.getElementById('acesso-cliente');
+            if (!cli) return;
+            if (opcaoFiltroExiste(cli, CLIENTE_FIXO)) cli.value = String(CLIENTE_FIXO);
+            cli.disabled = true;
+            var hidden = document.getElementById('acesso-cliente-fixo');
+            if (!hidden && cli.form) {
+                hidden = document.createElement('input');
+                hidden.type = 'hidden';
+                hidden.name = 'cliente_id';
+                hidden.id = 'acesso-cliente-fixo';
+                cli.form.appendChild(hidden);
+            }
+            if (hidden) hidden.value = String(CLIENTE_FIXO);
+        }
+
         function aplicarFiltroAcessos() {
             var input = document.getElementById('acessos-filtro-nome');
             var clienteSel = document.getElementById('acessos-filtro-cliente');
@@ -1653,7 +1716,12 @@
         }
 
         document.getElementById('acessos-filtro-nome').addEventListener('input', aplicarFiltroAcessos);
-        document.getElementById('acessos-filtro-cliente').addEventListener('change', aplicarFiltroAcessos);
+        document.getElementById('acessos-filtro-cliente').addEventListener('change', function () {
+            gravarFiltroCliente();
+            aplicarFiltroAcessos();
+        });
+        restaurarFiltroCliente();
+        aplicarFiltroAcessos();
         document.getElementById('acessos-visao').addEventListener('change', function () {
             var input = document.getElementById('acessos-filtro-nome');
             if (input) input.value = '';
@@ -1697,6 +1765,10 @@
             var hint = document.getElementById('acesso-somente-hint');
             var box = document.getElementById('acesso-somente-nutricao');
             if (!hint || !box) return;
+            if (CLIENTE_FIXO) {
+                hint.textContent = 'O hospital vinculado a este acesso fica selecionado e não pode ser trocado.';
+                return;
+            }
             if (box.checked && !clienteAcessoMarcado()) {
                 hint.textContent = 'Selecione um cliente para este cadastro ver só a nutrição e as opções do portal.';
             } else if (escopoNutricaoAtivo()) {
@@ -1768,6 +1840,7 @@
                 delete check.dataset.escopoAntes;
                 setSistemaState(check);
             });
+            garantirClienteFixo();
             atualizarHintEscopo();
         }
 
@@ -1801,6 +1874,7 @@
                 escopo.disabled = !!item.is_master;
                 escopo.checked = !item.is_master && !!item.somente_nutricao_portal;
             }
+            garantirClienteFixo();
             document.querySelectorAll('#form-acesso .sistema-check').forEach(function (check) {
                 var chave = check.getAttribute('data-sistema');
                 check.disabled = !!item.is_master;

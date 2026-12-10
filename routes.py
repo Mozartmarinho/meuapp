@@ -1965,6 +1965,37 @@ def _resposta_configuracao(ok, message, code=200, backup=None):
     return redirect(url_for('main.configuracoes'))
 
 
+def _cliente_fixo_acesso(user):
+    """Hospital travado de quem entrou com 'Somente nutrição e portal' e um cliente."""
+    if not user or getattr(user, 'is_master', False):
+        return None
+    if not user.escopo_somente_nutricao_portal():
+        return None
+    if getattr(user, 'cliente_todos', False):
+        return None
+    cid = getattr(user, 'cliente_id', None)
+    return int(cid) if cid else None
+
+
+def _acesso_fora_do_hospital(ator, acesso):
+    fixo = _cliente_fixo_acesso(ator)
+    if not fixo or acesso is None:
+        return False
+    if getattr(acesso, 'cliente_todos', False):
+        return True
+    return getattr(acesso, 'cliente_id', None) != fixo
+
+
+def _negar_acesso_de_outro_hospital(ator, acesso):
+    if not _acesso_fora_do_hospital(ator, acesso):
+        return None
+    msg = 'Este acesso não pertence ao hospital vinculado ao seu cadastro.'
+    if _wants_json():
+        return jsonify({'ok': False, 'message': msg}), 403
+    flash(msg, 'error')
+    return redirect(url_for('main.inicio'))
+
+
 def _acesso_payload(usuario):
     cliente_todos = bool(getattr(usuario, 'cliente_todos', False))
     if cliente_todos:
@@ -2096,6 +2127,7 @@ def inicio():
 
     acessos = []
     acessos_js = []
+    acesso_cliente_fixo = _cliente_fixo_acesso(user) if user else None
     clientes_portal = []
     clientes_js = []
     smtp_cfg = {'servidor': '', 'porta': 587, 'usar_tls': True, 'usuario': '', 'remetente': ''}
@@ -2104,6 +2136,11 @@ def inicio():
     backup_info = _backup_info_view()
     if user and user.pode_opcao_portal('acessos'):
         todos_acessos = Usuario.query.order_by(Usuario.data_criacao.desc()).all()
+        if acesso_cliente_fixo:
+            todos_acessos = [
+                a for a in todos_acessos
+                if a.cliente_id == acesso_cliente_fixo and not a.cliente_todos
+            ]
         acessos = [a for a in todos_acessos if a.ativo]
         acessos_js = [_acesso_payload(a) for a in todos_acessos]
     if user and user.pode_opcao_portal('clientes'):
@@ -2120,6 +2157,8 @@ def inicio():
     pendencias = _pendencias_chamados(user)
     mostrar_pendencias = bool(session.pop('mostrar_pendencias', False) and pendencias)
     clientes_acesso = Cliente.query.order_by(Cliente.nome.asc()).all()
+    if acesso_cliente_fixo:
+        clientes_acesso = [c for c in clientes_acesso if c.id == acesso_cliente_fixo]
     return render_template(
         'inicio.html',
         user_name=user.nome if user else session.get('user_name', 'Usuário'),
@@ -2138,6 +2177,7 @@ def inicio():
         setores_chamados=listar_setores(TIPO_SETOR_CHAMADOS),
         setores_nutricao=listar_setores(TIPO_SETOR_NUTRICAO),
         clientes_acesso=clientes_acesso,
+        acesso_cliente_fixo=acesso_cliente_fixo,
         clientes_portal=clientes_portal,
         clientes_js=clientes_js,
     )
@@ -2158,6 +2198,12 @@ def listar_acessos():
         query = query.filter(Usuario.ativo.is_(False))
     else:
         query = query.filter(Usuario.ativo.is_(True))
+    fixo = _cliente_fixo_acesso(user)
+    if fixo:
+        query = query.filter(
+            Usuario.cliente_id == fixo,
+            db.or_(Usuario.cliente_todos.is_(False), Usuario.cliente_todos.is_(None)),
+        )
     acessos = query.order_by(Usuario.data_criacao.desc()).all()
     return render_template('acessos.html', acessos=acessos, user_name=user.nome, visao=visao)
 
@@ -2323,7 +2369,7 @@ def configuracoes_backup_baixar():
     return send_file(path, as_attachment=True, download_name=path.name, mimetype='application/octet-stream')
 
 
-def _salvar_acesso_geral(usuario, form, novo=False):
+def _salvar_acesso_geral(usuario, form, novo=False, ator=None):
     email = _normalizar_email(form.get('email'))
     nome = (form.get('nome') or '').strip()
     senha = form.get('senha') or ''
@@ -2337,6 +2383,8 @@ def _salvar_acesso_geral(usuario, form, novo=False):
     usuario.setor = normalizar_setor_chamado(form.get('setor')) or None
     usuario.setor_nutricao = normalizar_setor(TIPO_SETOR_NUTRICAO, form.get('setor_nutricao')) or None
     usuario.telefone = (form.get('telefone') or '').strip() or None
+    cliente_original = usuario.cliente_id
+    todos_original = bool(getattr(usuario, 'cliente_todos', False))
     raw_cli = (form.get('cliente_id') or '').strip().lower()
     if raw_cli in ('todos', '__all__'):
         usuario.cliente_id = None
@@ -2347,6 +2395,12 @@ def _salvar_acesso_geral(usuario, form, novo=False):
         usuario.cliente_todos = False
     else:
         usuario.cliente_id = None
+        usuario.cliente_todos = False
+    fixo = _cliente_fixo_acesso(ator)
+    if fixo:
+        if not novo and (todos_original or cliente_original != fixo):
+            raise ValueError('Este acesso não pertence ao hospital vinculado ao seu cadastro.')
+        usuario.cliente_id = fixo
         usuario.cliente_todos = False
     if senha:
         usuario.senha = generate_password_hash(senha)
@@ -2495,7 +2549,7 @@ def novo_acesso():
     if request.method == 'POST':
         try:
             acesso = Usuario(ativo=True, tipo='operador')
-            _salvar_acesso_geral(acesso, request.form, novo=True)
+            _salvar_acesso_geral(acesso, request.form, novo=True, ator=user)
             if _wants_json():
                 return jsonify({
                     'ok': True,
@@ -2518,6 +2572,7 @@ def novo_acesso():
         setores_chamados=listar_setores(TIPO_SETOR_CHAMADOS),
         setores_nutricao=listar_setores(TIPO_SETOR_NUTRICAO),
         clientes=Cliente.query.order_by(Cliente.nome.asc()).all(),
+        cliente_fixo=_cliente_fixo_acesso(user),
     )
 
 
@@ -2529,9 +2584,12 @@ def editar_acesso(id):
         flash('Você não tem permissão para gerenciar acessos.', 'error')
         return redirect(url_for('main.inicio'))
     acesso = Usuario.query.get_or_404(id)
+    negado = _negar_acesso_de_outro_hospital(user, acesso)
+    if negado:
+        return negado
     if request.method == 'POST':
         try:
-            _salvar_acesso_geral(acesso, request.form, novo=False)
+            _salvar_acesso_geral(acesso, request.form, novo=False, ator=user)
             if _wants_json():
                 return jsonify({
                     'ok': True,
@@ -2555,6 +2613,7 @@ def editar_acesso(id):
         setores_chamados=listar_setores(TIPO_SETOR_CHAMADOS),
         setores_nutricao=listar_setores(TIPO_SETOR_NUTRICAO),
         clientes=Cliente.query.order_by(Cliente.nome.asc()).all(),
+        cliente_fixo=_cliente_fixo_acesso(user),
     )
 
 
@@ -2568,6 +2627,9 @@ def excluir_acesso(id):
         flash('Você não tem permissão para gerenciar acessos.', 'error')
         return redirect(url_for('main.inicio'))
     acesso = Usuario.query.get_or_404(id)
+    negado = _negar_acesso_de_outro_hospital(user, acesso)
+    if negado:
+        return negado
     try:
         _excluir_acesso_geral(acesso, user)
         if _wants_json():
@@ -2603,6 +2665,9 @@ def reativar_acesso(id):
         flash('Você não tem permissão para gerenciar acessos.', 'error')
         return redirect(url_for('main.inicio'))
     acesso = Usuario.query.get_or_404(id)
+    negado = _negar_acesso_de_outro_hospital(user, acesso)
+    if negado:
+        return negado
     try:
         _reativar_acesso_geral(acesso)
         if _wants_json():

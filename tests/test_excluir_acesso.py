@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exclusão de usuários no cadastro de Acessos."""
 import os
+import re
 import sys
 import unittest
 
@@ -226,6 +227,101 @@ class ExcluirAcessoTest(unittest.TestCase):
         self.assertFalse(aberto.escopo_somente_nutricao_portal())
         self.assertTrue(aberto.tem_sistema('chamados'))
         self.assertTrue(aberto.tem_sistema('nutricao'))
+
+    def test_escopo_trava_hospital_e_filtro(self):
+        ipanema = Cliente(nome='Hospital Federal de Ipanema', habilitado_nutricao=True)
+        outro = Cliente(nome='Hospital Federal de Bonsucesso', habilitado_nutricao=True)
+        db.session.add_all([ipanema, outro])
+        db.session.commit()
+        gestor = Usuario(
+            nome='Gestor Ipanema',
+            email='gestor.ipanema@example.com',
+            senha=generate_password_hash('x'),
+            tipo='operador',
+            ativo=True,
+            perm_portal=True,
+            perm_nutricao=True,
+            somente_nutricao_portal=True,
+            cliente_id=ipanema.id,
+        )
+        vizinho = Usuario(
+            nome='Vizinho Bonsucesso',
+            email='vizinho.bonsucesso@example.com',
+            senha=generate_password_hash('x'),
+            ativo=True,
+            cliente_id=outro.id,
+        )
+        colega = Usuario(
+            nome='Colega Ipanema',
+            email='colega.ipanema@example.com',
+            senha=generate_password_hash('x'),
+            ativo=True,
+            cliente_id=ipanema.id,
+        )
+        db.session.add_all([gestor, vizinho, colega])
+        db.session.flush()
+        db.session.add(PermissaoMenu(
+            usuario_id=gestor.id,
+            sistema='portal',
+            menu_key='acessos',
+            permitido=True,
+        ))
+        db.session.commit()
+
+        with self.client.session_transaction() as sess:
+            sess['user_id'] = gestor.id
+            sess['user_name'] = gestor.nome
+        home = self.client.get('/').get_data(as_text=True)
+        filtro = re.search(r'<select id="acessos-filtro-cliente".*?</select>', home, re.S)
+        self.assertIsNotNone(filtro)
+        filtro_html = filtro.group(0)
+        self.assertIn(f'data-cliente-fixo="{ipanema.id}"', filtro_html)
+        self.assertIn('disabled', filtro_html)
+        self.assertIn('Hospital Federal de Ipanema', filtro_html)
+        self.assertNotIn('Bonsucesso', filtro_html)
+        self.assertNotIn('Filtrar por cliente', filtro_html)
+        self.assertIn('Colega Ipanema', home)
+        self.assertNotIn('Vizinho Bonsucesso', home)
+        self.assertIn(f'id="acesso-cliente-fixo" value="{ipanema.id}"', home)
+
+        headers = {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
+        resp = self.client.post('/acessos/novo', data={
+            'nome': 'Novo no hospital',
+            'email': 'novo.hospital@example.com',
+            'senha': '123456',
+            'ativo': 'on',
+            'cliente_id': str(outro.id),
+            'somente_nutricao_portal': 'on',
+            'sistema_nutricao': 'on',
+            'sistema_portal': 'on',
+        }, headers=headers)
+        self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True))
+        novo = Usuario.query.filter_by(email='novo.hospital@example.com').one()
+        self.assertEqual(novo.cliente_id, ipanema.id)
+        self.assertFalse(novo.cliente_todos)
+
+        resp_outro = self.client.post(
+            f'/acessos/{vizinho.id}/editar',
+            data={'nome': vizinho.nome, 'email': vizinho.email, 'cliente_id': str(ipanema.id)},
+            headers=headers,
+        )
+        self.assertEqual(resp_outro.status_code, 403)
+        self.assertEqual(Usuario.query.get(vizinho.id).cliente_id, outro.id)
+
+        resp_colega = self.client.post(
+            f'/acessos/{colega.id}/editar',
+            data={
+                'nome': 'Colega Ipanema',
+                'email': colega.email,
+                'cliente_id': 'todos',
+                'ativo': 'on',
+            },
+            headers=headers,
+        )
+        self.assertEqual(resp_colega.status_code, 200, resp_colega.get_data(as_text=True))
+        db.session.refresh(colega)
+        self.assertEqual(colega.cliente_id, ipanema.id)
+        self.assertFalse(colega.cliente_todos)
 
 
 if __name__ == '__main__':
