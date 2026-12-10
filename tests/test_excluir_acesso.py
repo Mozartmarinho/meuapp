@@ -179,10 +179,10 @@ class ExcluirAcessoTest(unittest.TestCase):
         self.assertIn('Filtrar por cliente', home)
         self.assertIn('id="acesso-somente-nutricao"', home)
         self.assertIn('Somente nutrição e portal', home)
-        self.assertIn('<th>Pesagem</th>', home)
+        self.assertIn('col-pesagem">Pesagem</th>', home)
         self.assertIn('name="sistema_chamados"', home)
 
-    def test_escopo_nutricao_portal_exige_cliente(self):
+    def test_escopo_nutricao_portal_fica_ativo_na_hora(self):
         cli = Cliente(nome='Hospital Teste', habilitado_nutricao=True)
         db.session.add(cli)
         db.session.commit()
@@ -222,13 +222,33 @@ class ExcluirAcessoTest(unittest.TestCase):
         sem_cliente['email'] = 'sem.cliente@example.com'
         sem_cliente['nome'] = 'Sem cliente'
         sem_cliente['cliente_id'] = ''
+        sem_cliente['menu_portal_acessos'] = 'on'
         resp2 = self.client.post('/acessos/novo', data=sem_cliente, headers=headers)
         self.assertEqual(resp2.status_code, 200, resp2.get_data(as_text=True))
         aberto = Usuario.query.filter_by(email='sem.cliente@example.com').one()
         self.assertTrue(aberto.somente_nutricao_portal)
-        self.assertFalse(aberto.escopo_somente_nutricao_portal())
-        self.assertTrue(aberto.tem_sistema('chamados'))
+        self.assertIsNone(aberto.cliente_id)
+        self.assertTrue(aberto.escopo_somente_nutricao_portal())
+        self.assertFalse(aberto.tem_sistema('chamados'))
+        self.assertFalse(aberto.tem_sistema('pesagem'))
+        self.assertFalse(aberto.tem_sistema('acesso'))
+        self.assertFalse(aberto.tem_sistema('logistica'))
         self.assertTrue(aberto.tem_sistema('nutricao'))
+        self.assertTrue(aberto.tem_sistema('portal'))
+
+        with self.client.session_transaction() as sess:
+            sess['user_id'] = aberto.id
+            sess['user_name'] = aberto.nome
+        home_aberto = self.client.get('/').get_data(as_text=True)
+        self.assertNotIn('Sistema de Gestão de Chamados', home_aberto)
+        self.assertNotIn('Sistema de Controle de Pesagem', home_aberto)
+        self.assertNotIn('Sistema de Controle de Acesso', home_aberto)
+        self.assertNotIn('Sistema de Controle de Logística', home_aberto)
+        self.assertIn('Sistema Nutrição Hospitalar', home_aberto)
+        self.assertIn('Permissões do Sistema Nutrição Hospitalar', home_aberto)
+        self.assertNotIn('name="sistema_chamados"', home_aberto)
+        self.assertNotIn('<th class="col-chamados">', home_aberto)
+        self.assertNotIn('<th>Pesagem</th>', home_aberto)
 
     def test_escopo_trava_hospital_e_filtro(self):
         ipanema = Cliente(nome='Hospital Federal de Ipanema', habilitado_nutricao=True)

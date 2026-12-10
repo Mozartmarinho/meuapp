@@ -71,19 +71,30 @@
                 <a class="btn btn-primary" href="{{ url_for('main.novo_acesso') }}"><i class="fas fa-plus"></i> Novo acesso</a>
             </div>
         </div>
+        {% set ns = namespace(chamados=false, pesagem=false, acesso=false, logistica=false) %}
+        {% for item in acessos %}
+            {% if item.tem_sistema('chamados') %}{% set ns.chamados = true %}{% endif %}
+            {% if item.tem_sistema('pesagem') %}{% set ns.pesagem = true %}{% endif %}
+            {% if item.tem_sistema('acesso') %}{% set ns.acesso = true %}{% endif %}
+            {% if item.tem_sistema('logistica') %}{% set ns.logistica = true %}{% endif %}
+        {% endfor %}
+        {% set tem_linhas = acessos|length > 0 %}
+        {% set mostra_chamados = (not escopo_nutricao) and (not tem_linhas or ns.chamados) %}
+        {% set mostra_pesagem = (not escopo_nutricao) and (not tem_linhas or ns.pesagem) %}
+        {% set mostra_acesso = (not escopo_nutricao) and (not tem_linhas or ns.acesso) %}
+        {% set mostra_logistica = (not escopo_nutricao) and (not tem_linhas or ns.logistica) %}
+        {% set cols_acessos = 5 + (1 if mostra_chamados else 0) + (1 if mostra_pesagem else 0) + (1 if mostra_acesso else 0) + (1 if mostra_logistica else 0) %}
         <div class="card">
             <table>
                 <thead>
                     <tr>
                         <th>Nome</th>
                         <th>E-mail</th>
-                        {% if not escopo_nutricao %}<th>Chamados</th>{% endif %}
+                        {% if mostra_chamados %}<th>Chamados</th>{% endif %}
                         <th>Nutrição</th>
-                        {% if not escopo_nutricao %}
-                        <th>Pesagem</th>
-                        <th>Acesso</th>
-                        <th>Logística</th>
-                        {% endif %}
+                        {% if mostra_pesagem %}<th>Pesagem</th>{% endif %}
+                        {% if mostra_acesso %}<th>Acesso</th>{% endif %}
+                        {% if mostra_logistica %}<th>Logística</th>{% endif %}
                         <th>Ativo</th>
                         <th></th>
                     </tr>
@@ -96,13 +107,11 @@
                             {% if item.is_master %}<div style="font-size:12px;color:#1d4e89">Master</div>{% endif %}
                         </td>
                         <td>{{ item.email }}</td>
-                        {% if not escopo_nutricao %}<td><span class="badge {{ 'on' if item.tem_sistema('chamados') else 'off' }}">{{ 'Sim' if item.tem_sistema('chamados') else 'Não' }}</span></td>{% endif %}
+                        {% if mostra_chamados %}<td><span class="badge {{ 'on' if item.tem_sistema('chamados') else 'off' }}">{{ 'Sim' if item.tem_sistema('chamados') else 'Não' }}</span></td>{% endif %}
                         <td><span class="badge {{ 'on' if item.tem_sistema('nutricao') else 'off' }}">{{ 'Sim' if item.tem_sistema('nutricao') else 'Não' }}</span></td>
-                        {% if not escopo_nutricao %}
-                        <td><span class="badge {{ 'on' if item.tem_sistema('pesagem') else 'off' }}">{{ 'Sim' if item.tem_sistema('pesagem') else 'Não' }}</span></td>
-                        <td><span class="badge {{ 'on' if item.tem_sistema('acesso') else 'off' }}">{{ 'Sim' if item.tem_sistema('acesso') else 'Não' }}</span></td>
-                        <td><span class="badge {{ 'on' if item.tem_sistema('logistica') else 'off' }}">{{ 'Sim' if item.tem_sistema('logistica') else 'Não' }}</span></td>
-                        {% endif %}
+                        {% if mostra_pesagem %}<td><span class="badge {{ 'on' if item.tem_sistema('pesagem') else 'off' }}">{{ 'Sim' if item.tem_sistema('pesagem') else 'Não' }}</span></td>{% endif %}
+                        {% if mostra_acesso %}<td><span class="badge {{ 'on' if item.tem_sistema('acesso') else 'off' }}">{{ 'Sim' if item.tem_sistema('acesso') else 'Não' }}</span></td>{% endif %}
+                        {% if mostra_logistica %}<td><span class="badge {{ 'on' if item.tem_sistema('logistica') else 'off' }}">{{ 'Sim' if item.tem_sistema('logistica') else 'Não' }}</span></td>{% endif %}
                         <td><span class="badge {{ 'on' if item.ativo else 'off' }}">{{ 'Sim' if item.ativo else 'Não' }}</span></td>
                         <td>
                             <div class="acesso-acoes">
@@ -124,7 +133,7 @@
                         </td>
                     </tr>
                     {% else %}
-                    <tr><td colspan="{{ 5 if escopo_nutricao else 9 }}">{% if visao == 'desativados' %}Nenhum acesso desativado.{% else %}Nenhum acesso ativo.{% endif %}</td></tr>
+                    <tr><td colspan="{{ cols_acessos }}">{% if visao == 'desativados' %}Nenhum acesso desativado.{% else %}Nenhum acesso ativo.{% endif %}</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

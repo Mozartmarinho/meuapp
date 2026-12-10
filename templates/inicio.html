@@ -240,6 +240,11 @@
         }
 
         .acessos-table { width: 100%; border-collapse: collapse; }
+        .acessos-table.hide-chamados .col-chamados,
+        .acessos-table.hide-pesagem .col-pesagem,
+        .acessos-table.hide-acesso .col-acesso,
+        .acessos-table.hide-logistica .col-logistica { display: none; }
+        .escopo-oculto { display: none !important; }
         .acessos-table th, .acessos-table td {
             padding: 12px 14px;
             text-align: left;
@@ -868,12 +873,12 @@
                             <tr>
                                 <th>Nome</th>
                                 <th>E-mail</th>
-                                {% if not escopo_nutricao %}<th>Chamados</th>{% endif %}
+                                {% if not escopo_nutricao %}<th class="col-chamados">Chamados</th>{% endif %}
                                 <th>Nutrição</th>
                                 {% if not escopo_nutricao %}
-                                <th>Pesagem</th>
-                                <th>Acesso</th>
-                                <th>Logística</th>
+                                <th class="col-pesagem">Pesagem</th>
+                                <th class="col-acesso">Acesso</th>
+                                <th class="col-logistica">Logística</th>
                                 {% endif %}
                                 <th>Ativo</th>
                                 <th></th>
@@ -881,18 +886,18 @@
                         </thead>
                         <tbody id="acessos-tbody">
                             {% for item in acessos %}
-                            <tr data-id="{{ item.id }}" data-nome="{{ item.nome }}" data-cliente="{{ 'todos' if item.cliente_todos else (item.cliente_id or '') }}">
+                            <tr data-id="{{ item.id }}" data-nome="{{ item.nome }}" data-cliente="{{ 'todos' if item.cliente_todos else (item.cliente_id or '') }}" data-chamados="{{ 1 if item.tem_sistema('chamados') else 0 }}" data-pesagem="{{ 1 if item.tem_sistema('pesagem') else 0 }}" data-acesso="{{ 1 if item.tem_sistema('acesso') else 0 }}" data-logistica="{{ 1 if item.tem_sistema('logistica') else 0 }}" data-somente="{{ 1 if item.somente_nutricao_portal and not item.is_master else 0 }}">
                                 <td>
                                     <strong>{{ item.nome }}</strong>
                                     {% if item.is_master %}<div style="font-size:12px;color:#1d4e89">Master</div>{% endif %}
                                 </td>
                                 <td>{{ item.email }}</td>
-                                {% if not escopo_nutricao %}<td><span class="badge {{ 'on' if item.tem_sistema('chamados') else 'off' }}">{{ 'Sim' if item.tem_sistema('chamados') else 'Não' }}</span></td>{% endif %}
+                                {% if not escopo_nutricao %}<td class="col-chamados"><span class="badge {{ 'on' if item.tem_sistema('chamados') else 'off' }}">{{ 'Sim' if item.tem_sistema('chamados') else 'Não' }}</span></td>{% endif %}
                                 <td><span class="badge {{ 'on' if item.tem_sistema('nutricao') else 'off' }}">{{ 'Sim' if item.tem_sistema('nutricao') else 'Não' }}</span></td>
                                 {% if not escopo_nutricao %}
-                                <td><span class="badge {{ 'on' if item.tem_sistema('pesagem') else 'off' }}">{{ 'Sim' if item.tem_sistema('pesagem') else 'Não' }}</span></td>
-                                <td><span class="badge {{ 'on' if item.tem_sistema('acesso') else 'off' }}">{{ 'Sim' if item.tem_sistema('acesso') else 'Não' }}</span></td>
-                                <td><span class="badge {{ 'on' if item.tem_sistema('logistica') else 'off' }}">{{ 'Sim' if item.tem_sistema('logistica') else 'Não' }}</span></td>
+                                <td class="col-pesagem"><span class="badge {{ 'on' if item.tem_sistema('pesagem') else 'off' }}">{{ 'Sim' if item.tem_sistema('pesagem') else 'Não' }}</span></td>
+                                <td class="col-acesso"><span class="badge {{ 'on' if item.tem_sistema('acesso') else 'off' }}">{{ 'Sim' if item.tem_sistema('acesso') else 'Não' }}</span></td>
+                                <td class="col-logistica"><span class="badge {{ 'on' if item.tem_sistema('logistica') else 'off' }}">{{ 'Sim' if item.tem_sistema('logistica') else 'Não' }}</span></td>
                                 {% endif %}
                                 <td><span class="badge {{ 'on' if item.ativo else 'off' }}">{{ 'Sim' if item.ativo else 'Não' }}</span></td>
                                 <td>
@@ -934,7 +939,7 @@
                             <input type="email" id="acesso-email" name="email" required>
                         </div>
                         {% if not escopo_nutricao %}
-                        <div class="form-group">
+                        <div class="form-group campo-chamados">
                             <label for="acesso-setor">Setor (chamados)</label>
                             <div class="setor-field-row">
                                 <select id="acesso-setor" name="setor">
@@ -971,7 +976,7 @@
                                 <input type="checkbox" {% if not escopo_nutricao %}name="somente_nutricao_portal"{% endif %} id="acesso-somente-nutricao" value="on"{% if escopo_nutricao %} checked disabled{% endif %}>
                                 Somente nutrição e portal
                             </label>
-                            <span class="acesso-escopo-hint" id="acesso-somente-hint">{% if escopo_nutricao %}Este acesso só libera itens do Sistema Nutrição Hospitalar. Chamados, pesagem, acesso e logística não aparecem.{% else %}Com um cliente marcado, este cadastro só vê as ativações da nutrição e as opções do portal.{% endif %}</span>
+                            <span class="acesso-escopo-hint" id="acesso-somente-hint">{% if escopo_nutricao %}Este acesso só libera itens do Sistema Nutrição Hospitalar. Chamados, pesagem, acesso e logística não aparecem.{% else %}Marque para este cadastro ver e liberar só a nutrição e as opções do portal.{% endif %}</span>
                         </div>
                         <div class="form-group" style="grid-column:1/-1">
                             <label for="acesso-cliente">Cliente</label>
@@ -996,7 +1001,7 @@
                         </div>
                     </div>
                     <div class="portal-alert success" id="acesso-master-note" hidden>Conta master com acesso total a todos os sistemas e abas.</div>
-                    <h3 class="perm-title">{% if escopo_nutricao %}Permissões do Sistema Nutrição Hospitalar{% else %}Permissão por sistema{% endif %}</h3>
+                    <h3 class="perm-title" id="acesso-perm-title">{% if escopo_nutricao %}Permissões do Sistema Nutrição Hospitalar{% else %}Permissão por sistema{% endif %}</h3>
                     {% for chave, meta in sistemas.items() %}
                     <div class="sistema" data-sistema="{{ chave }}">
                         <label class="check">
@@ -1555,12 +1560,17 @@
             var cliKey = item.cliente_todos ? 'todos' : (item.cliente_id ? String(item.cliente_id) : '');
             var sistemasCols = ESCOPO_NUTRICAO
                 ? '<td>' + badge(s.nutricao) + '</td>'
-                : '<td>' + badge(s.chamados) + '</td>' +
+                : '<td class="col-chamados">' + badge(s.chamados) + '</td>' +
                   '<td>' + badge(s.nutricao) + '</td>' +
-                  '<td>' + badge(s.pesagem) + '</td>' +
-                  '<td>' + badge(s.acesso) + '</td>' +
-                  '<td>' + badge(s.logistica) + '</td>';
-            return '<tr data-id="' + item.id + '" data-nome="' + escapeHtml(item.nome) + '" data-cliente="' + escapeHtml(cliKey) + '">' +
+                  '<td class="col-pesagem">' + badge(s.pesagem) + '</td>' +
+                  '<td class="col-acesso">' + badge(s.acesso) + '</td>' +
+                  '<td class="col-logistica">' + badge(s.logistica) + '</td>';
+            return '<tr data-id="' + item.id + '" data-nome="' + escapeHtml(item.nome) + '" data-cliente="' + escapeHtml(cliKey) + '"' +
+                ' data-chamados="' + (s.chamados ? '1' : '0') + '"' +
+                ' data-pesagem="' + (s.pesagem ? '1' : '0') + '"' +
+                ' data-acesso="' + (s.acesso ? '1' : '0') + '"' +
+                ' data-logistica="' + (s.logistica ? '1' : '0') + '"' +
+                ' data-somente="' + (!item.is_master && item.somente_nutricao_portal ? '1' : '0') + '">' +
                 '<td><strong>' + escapeHtml(item.nome) + '</strong>' +
                 (item.is_master ? '<div style="font-size:12px;color:#1d4e89">Master</div>' : '') + '</td>' +
                 '<td>' + escapeHtml(item.email) + '</td>' +
@@ -1706,6 +1716,25 @@
             } else if (vazio) {
                 vazio.remove();
             }
+            sincronizarColunasSistemas();
+        }
+
+        function sincronizarColunasSistemas() {
+            if (ESCOPO_NUTRICAO) return;
+            var table = document.querySelector('#modal-acessos .acessos-table');
+            var tbody = document.getElementById('acessos-tbody');
+            if (!table || !tbody) return;
+            var rows = [];
+            tbody.querySelectorAll('tr[data-id]').forEach(function (tr) {
+                if (tr.style.display === 'none') return;
+                rows.push(tr);
+            });
+            ['chamados', 'pesagem', 'acesso', 'logistica'].forEach(function (chave) {
+                var algum = rows.some(function (tr) {
+                    return tr.getAttribute('data-' + chave) === '1';
+                });
+                table.classList.toggle('hide-' + chave, rows.length > 0 && !algum);
+            });
         }
 
         function visaoAcessos() {
@@ -1765,22 +1794,24 @@
             if (box) box.style.opacity = check.checked ? '1' : '.45';
         }
 
-        function clienteAcessoMarcado() {
-            var cli = document.getElementById('acesso-cliente');
-            return !!(cli && cli.value);
-        }
-
         function escopoNutricaoAtivo() {
             if (ESCOPO_NUTRICAO) return true;
             var box = document.getElementById('acesso-somente-nutricao');
-            return !!(box && box.checked && !box.disabled && clienteAcessoMarcado());
+            return !!(box && box.checked && !box.disabled);
         }
 
         function atualizarHintEscopo() {
             var hint = document.getElementById('acesso-somente-hint');
             var box = document.getElementById('acesso-somente-nutricao');
+            var titulo = document.getElementById('acesso-perm-title');
             if (!hint || !box) return;
-            if (ESCOPO_NUTRICAO) {
+            var restrito = escopoNutricaoAtivo();
+            if (titulo) {
+                titulo.textContent = restrito
+                    ? 'Permissões do Sistema Nutrição Hospitalar'
+                    : 'Permissão por sistema';
+            }
+            if (restrito) {
                 hint.textContent = 'Este acesso só libera itens do Sistema Nutrição Hospitalar. Chamados, pesagem, acesso e logística não aparecem.';
                 return;
             }
@@ -1788,23 +1819,21 @@
                 hint.textContent = 'O hospital vinculado a este acesso fica selecionado e não pode ser trocado.';
                 return;
             }
-            if (box.checked && !clienteAcessoMarcado()) {
-                hint.textContent = 'Selecione um cliente para este cadastro ver só a nutrição e as opções do portal.';
-            } else if (escopoNutricaoAtivo()) {
-                hint.textContent = 'Este cadastro só vê as ativações do sistema de nutrição e as opções do portal.';
-            } else {
-                hint.textContent = 'Com um cliente marcado, este cadastro só vê as ativações da nutrição e as opções do portal.';
-            }
+            hint.textContent = 'Marque para este cadastro ver e liberar só a nutrição e as opções do portal.';
         }
 
         function aplicarEscopoNutricao() {
             var restrito = escopoNutricaoAtivo();
+            document.querySelectorAll('#form-acesso .campo-chamados').forEach(function (campo) {
+                campo.classList.toggle('escopo-oculto', restrito);
+            });
             document.querySelectorAll('#form-acesso .sistema').forEach(function (bloco) {
                 var chave = bloco.getAttribute('data-sistema');
                 var check = bloco.querySelector('.sistema-check');
                 var fora = chave !== 'nutricao' && chave !== 'portal';
                 if (restrito && fora) {
                     bloco.hidden = true;
+                    bloco.classList.add('escopo-oculto');
                     if (check && !check.disabled) {
                         if (check.dataset.escopoAntes === undefined) {
                             check.dataset.escopoAntes = check.checked ? '1' : '0';
@@ -1816,6 +1845,7 @@
                     }
                 } else {
                     bloco.hidden = false;
+                    bloco.classList.remove('escopo-oculto');
                     if (check && check.dataset.escopoAntes !== undefined && !check.disabled) {
                         var voltar = check.dataset.escopoAntes === '1';
                         delete check.dataset.escopoAntes;
@@ -1851,6 +1881,7 @@
             }
             document.querySelectorAll('#form-acesso .sistema').forEach(function (bloco) {
                 bloco.hidden = false;
+                bloco.classList.remove('escopo-oculto');
             });
             document.querySelectorAll('#form-acesso .sistema-check').forEach(function (check) {
                 check.disabled = false;

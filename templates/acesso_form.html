@@ -22,6 +22,7 @@
         label { display:block; margin-bottom:6px; font-weight:700; color:#35506f; }
         input[type=text], input[type=email], input[type=password], select { width:100%; padding:12px; border:1px solid #d5e0ee; border-radius:10px; font-size:15px; }
         .sistema { border:1px solid #d7e3f3; border-radius:12px; padding:14px; margin-bottom:12px; }
+        .escopo-oculto { display: none !important; }
         .check { display:flex; align-items:center; gap:8px; font-weight:600; }
         .setor-field-row { display:flex; gap:6px; align-items:stretch; }
         .setor-field-row select { flex:1; min-width:0; }
@@ -101,7 +102,7 @@
                     <input type="text" id="telefone" name="telefone" value="{{ acesso.telefone if acesso and acesso.telefone else '' }}">
                 </div>
                 {% if not escopo_nutricao %}
-                <div class="form-group">
+                <div class="form-group campo-chamados">
                     <label for="setor">Setor (chamados)</label>
                     <div class="setor-field-row">
                         <select id="setor" name="setor">
@@ -139,7 +140,7 @@
                             {% if escopo_nutricao %}checked disabled{% else %}{{ 'checked' if acesso and acesso.somente_nutricao_portal and not acesso.is_master else '' }} {{ 'disabled' if acesso and acesso.is_master else '' }}{% endif %}>
                         Somente nutrição e portal
                     </label>
-                    <p id="acesso-somente-hint" style="margin-top:6px;font-size:.82rem;color:var(--muted)">{% if escopo_nutricao %}Este acesso só libera itens do Sistema Nutrição Hospitalar. Chamados, pesagem, acesso e logística não aparecem.{% else %}Com um cliente marcado, este cadastro só vê as ativações da nutrição e as opções do portal.{% endif %}</p>
+                    <p id="acesso-somente-hint" style="margin-top:6px;font-size:.82rem;color:var(--muted)">{% if escopo_nutricao %}Este acesso só libera itens do Sistema Nutrição Hospitalar. Chamados, pesagem, acesso e logística não aparecem.{% else %}Marque para este cadastro ver e liberar só a nutrição e as opções do portal.{% endif %}</p>
                 </div>
                 <div class="form-group full">
                     <label for="cliente_id">Cliente</label>
@@ -171,7 +172,7 @@
             {% if acesso and acesso.is_master %}
             <div class="alert alert-success">Conta master com acesso total a todos os sistemas e abas.</div>
             {% endif %}
-            <h2 style="margin:8px 0 12px;color:#0D2B5C;font-size:20px;font-family:Rajdhani,sans-serif">{% if escopo_nutricao %}Permissões do Sistema Nutrição Hospitalar{% else %}Permissão por sistema{% endif %}</h2>
+            <h2 id="acesso-perm-title" style="margin:8px 0 12px;color:#0D2B5C;font-size:20px;font-family:Rajdhani,sans-serif">{% if escopo_nutricao %}Permissões do Sistema Nutrição Hospitalar{% else %}Permissão por sistema{% endif %}</h2>
             {% for chave, meta in sistemas.items() %}
             {% set sistema_on = acesso.tem_sistema(chave) if acesso else false %}
             <div class="sistema" data-sistema="{{ chave }}">
@@ -271,28 +272,35 @@
         var ESCOPO_NUTRICAO = {{ (escopo_nutricao or false) | tojson }};
         function ativo() {
             if (ESCOPO_NUTRICAO) return true;
-            return escopo.checked && !escopo.disabled && !!cli.value;
+            return escopo.checked && !escopo.disabled;
         }
         function hintTexto() {
             if (!hint) return;
-            if (ESCOPO_NUTRICAO) {
+            var titulo = document.getElementById('acesso-perm-title');
+            var restrito = ativo();
+            if (titulo) {
+                titulo.textContent = restrito
+                    ? 'Permissões do Sistema Nutrição Hospitalar'
+                    : 'Permissão por sistema';
+            }
+            if (restrito) {
                 hint.textContent = 'Este acesso só libera itens do Sistema Nutrição Hospitalar. Chamados, pesagem, acesso e logística não aparecem.';
-            } else if (escopo.checked && !cli.value) {
-                hint.textContent = 'Selecione um cliente para este cadastro ver só a nutrição e as opções do portal.';
-            } else if (ativo()) {
-                hint.textContent = 'Este cadastro só vê as ativações do sistema de nutrição e as opções do portal.';
             } else {
-                hint.textContent = 'Com um cliente marcado, este cadastro só vê as ativações da nutrição e as opções do portal.';
+                hint.textContent = 'Marque para este cadastro ver e liberar só a nutrição e as opções do portal.';
             }
         }
         function aplicar() {
             var restrito = ativo();
+            document.querySelectorAll('.campo-chamados').forEach(function (campo) {
+                campo.classList.toggle('escopo-oculto', restrito);
+            });
             document.querySelectorAll('.sistema').forEach(function (bloco) {
                 var chave = bloco.getAttribute('data-sistema');
                 var check = bloco.querySelector('.sistema-check');
                 var fora = chave !== 'nutricao' && chave !== 'portal';
                 if (restrito && fora) {
                     bloco.hidden = true;
+                    bloco.classList.add('escopo-oculto');
                     if (check && !check.disabled) {
                         if (check.dataset.escopoAntes === undefined) check.dataset.escopoAntes = check.checked ? '1' : '0';
                         if (check.checked) {
@@ -302,6 +310,7 @@
                     }
                 } else {
                     bloco.hidden = false;
+                    bloco.classList.remove('escopo-oculto');
                     if (check && check.dataset.escopoAntes !== undefined && !check.disabled) {
                         var voltar = check.dataset.escopoAntes === '1';
                         delete check.dataset.escopoAntes;

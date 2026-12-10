@@ -392,7 +392,7 @@ class Usuario(db.Model):
     # cliente_todos=True → vê todos os clientes; cliente_id=X → um cliente; ambos vazios → sem vínculo
     cliente_id = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=True, index=True)
     cliente_todos = db.Column(db.Boolean, default=False)
-    # Com cliente vinculado, o portal deste acesso mostra só nutrição e opções do portal.
+    # Assim que marcado, o portal deste acesso mostra só nutrição e as opções do portal.
     somente_nutricao_portal = db.Column(db.Boolean, default=False)
     cliente = db.relationship('Cliente', foreign_keys=[cliente_id], backref='usuarios')
     data_criacao = db.Column(db.DateTime, default=datetime.utcnow)
@@ -402,11 +402,10 @@ class Usuario(db.Model):
         return f'<Usuario {self.email}>'
 
     def escopo_somente_nutricao_portal(self):
+        """Ativo assim que a opção está marcada. Não espera cliente vinculado."""
         if self.is_master:
             return False
-        if not bool(getattr(self, 'somente_nutricao_portal', False)):
-            return False
-        return bool(self.cliente_id) or bool(getattr(self, 'cliente_todos', False))
+        return bool(getattr(self, 'somente_nutricao_portal', False))
 
     def tem_sistema(self, sistema):
         if self.is_master:
