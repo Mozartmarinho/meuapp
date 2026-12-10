@@ -232,8 +232,10 @@ def permissoes_efetivas(usuario, sistema):
     return {chave: bool(usuario.tem_menu(sistema, chave)) for chave in chaves_menu(meta)}
 
 
-def aplicar_permissoes_formulario(usuario, form):
+def aplicar_permissoes_formulario(usuario, form, apenas=None):
     for sistema, meta in SISTEMAS.items():
+        if apenas is not None and sistema not in apenas:
+            continue
         liberado = usuario.is_master or form.get(f'sistema_{sistema}') == 'on'
         setattr(usuario, meta['campo'], True if usuario.is_master else liberado)
         for menu_key in chaves_menu(meta):

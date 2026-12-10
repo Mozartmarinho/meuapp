@@ -2159,6 +2159,7 @@ def inicio():
     clientes_acesso = Cliente.query.order_by(Cliente.nome.asc()).all()
     if acesso_cliente_fixo:
         clientes_acesso = [c for c in clientes_acesso if c.id == acesso_cliente_fixo]
+    escopo_nutricao = bool(user and user.escopo_somente_nutricao_portal())
     return render_template(
         'inicio.html',
         user_name=user.nome if user else session.get('user_name', 'Usuário'),
@@ -2166,7 +2167,8 @@ def inicio():
         sistemas_liberados=sistemas_liberados,
         acessos=acessos,
         acessos_js=acessos_js,
-        sistemas=SISTEMAS,
+        sistemas=_sistemas_formulario_acesso(user),
+        escopo_nutricao=escopo_nutricao,
         smtp_cfg=smtp_cfg,
         senha_salva=senha_salva,
         smtp_ok=smtp_ok,
@@ -2205,7 +2207,13 @@ def listar_acessos():
             db.or_(Usuario.cliente_todos.is_(False), Usuario.cliente_todos.is_(None)),
         )
     acessos = query.order_by(Usuario.data_criacao.desc()).all()
-    return render_template('acessos.html', acessos=acessos, user_name=user.nome, visao=visao)
+    return render_template(
+        'acessos.html',
+        acessos=acessos,
+        user_name=user.nome,
+        visao=visao,
+        escopo_nutricao=bool(user.escopo_somente_nutricao_portal()),
+    )
 
 
 def _exigir_gestao_acessos():
@@ -2369,6 +2377,13 @@ def configuracoes_backup_baixar():
     return send_file(path, as_attachment=True, download_name=path.name, mimetype='application/octet-stream')
 
 
+def _sistemas_formulario_acesso(ator):
+    """Quem está no escopo de nutrição só concede itens do Sistema Nutrição Hospitalar."""
+    if ator and ator.escopo_somente_nutricao_portal():
+        return {'nutricao': SISTEMAS['nutricao']}
+    return SISTEMAS
+
+
 def _salvar_acesso_geral(usuario, form, novo=False, ator=None):
     email = _normalizar_email(form.get('email'))
     nome = (form.get('nome') or '').strip()
@@ -2380,7 +2395,9 @@ def _salvar_acesso_geral(usuario, form, novo=False, ator=None):
         raise ValueError('Já existe um acesso com este e-mail.')
     usuario.nome = nome
     usuario.email = email
-    usuario.setor = normalizar_setor_chamado(form.get('setor')) or None
+    ator_escopo = bool(ator and ator.escopo_somente_nutricao_portal())
+    if not ator_escopo or 'setor' in form:
+        usuario.setor = normalizar_setor_chamado(form.get('setor')) or None
     usuario.setor_nutricao = normalizar_setor(TIPO_SETOR_NUTRICAO, form.get('setor_nutricao')) or None
     usuario.telefone = (form.get('telefone') or '').strip() or None
     cliente_original = usuario.cliente_id
@@ -2409,7 +2426,10 @@ def _salvar_acesso_geral(usuario, form, novo=False, ator=None):
     if not usuario.is_master:
         usuario.ativo = form.get('ativo') == 'on'
         usuario.tipo = form.get('tipo', 'operador')
-        usuario.somente_nutricao_portal = form.get('somente_nutricao_portal') == 'on'
+        if ator_escopo:
+            usuario.somente_nutricao_portal = True
+        else:
+            usuario.somente_nutricao_portal = form.get('somente_nutricao_portal') == 'on'
     else:
         usuario.somente_nutricao_portal = False
     db.session.add(usuario)
@@ -2417,8 +2437,11 @@ def _salvar_acesso_geral(usuario, form, novo=False, ator=None):
     if usuario.is_master:
         conceder_acesso_total(usuario)
     else:
-        aplicar_permissoes_formulario(usuario, form)
-        if usuario.escopo_somente_nutricao_portal():
+        if ator_escopo:
+            aplicar_permissoes_formulario(usuario, form, apenas=('nutricao',))
+        else:
+            aplicar_permissoes_formulario(usuario, form)
+        if ator_escopo or usuario.escopo_somente_nutricao_portal():
             restringir_a_nutricao_portal(usuario)
     _vincular_tecnicos_ao_usuario(usuario)
     db.session.commit()
@@ -2566,7 +2589,8 @@ def novo_acesso():
     return render_template(
         'acesso_form.html',
         acesso=None,
-        sistemas=SISTEMAS,
+        sistemas=_sistemas_formulario_acesso(user),
+        escopo_nutricao=bool(user.escopo_somente_nutricao_portal()),
         permissoes={},
         user_name=user.nome,
         setores_chamados=listar_setores(TIPO_SETOR_CHAMADOS),
@@ -2607,7 +2631,8 @@ def editar_acesso(id):
     return render_template(
         'acesso_form.html',
         acesso=acesso,
-        sistemas=SISTEMAS,
+        sistemas=_sistemas_formulario_acesso(user),
+        escopo_nutricao=bool(user.escopo_somente_nutricao_portal()),
         permissoes=permissoes,
         user_name=user.nome,
         setores_chamados=listar_setores(TIPO_SETOR_CHAMADOS),

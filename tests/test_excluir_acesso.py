@@ -179,6 +179,8 @@ class ExcluirAcessoTest(unittest.TestCase):
         self.assertIn('Filtrar por cliente', home)
         self.assertIn('id="acesso-somente-nutricao"', home)
         self.assertIn('Somente nutrição e portal', home)
+        self.assertIn('<th>Pesagem</th>', home)
+        self.assertIn('name="sistema_chamados"', home)
 
     def test_escopo_nutricao_portal_exige_cliente(self):
         cli = Cliente(nome='Hospital Teste', habilitado_nutricao=True)
@@ -283,6 +285,29 @@ class ExcluirAcessoTest(unittest.TestCase):
         self.assertIn('Colega Ipanema', home)
         self.assertNotIn('Vizinho Bonsucesso', home)
         self.assertIn(f'id="acesso-cliente-fixo" value="{ipanema.id}"', home)
+        tabela = re.search(r'<table class="acessos-table">.*?</table>', home, re.S)
+        self.assertIsNotNone(tabela)
+        html_tab = tabela.group(0)
+        self.assertIn('>Nutrição<', html_tab)
+        self.assertNotIn('Chamados', html_tab)
+        self.assertNotIn('Pesagem', html_tab)
+        self.assertNotIn('Logística', html_tab)
+        self.assertNotIn('>Acesso<', html_tab)
+        formulario = re.search(r'id="form-acesso".*?</form>', home, re.S)
+        self.assertIsNotNone(formulario)
+        html_form = formulario.group(0)
+        self.assertNotIn('name="sistema_chamados"', html_form)
+        self.assertNotIn('name="sistema_pesagem"', html_form)
+        self.assertNotIn('name="sistema_acesso"', html_form)
+        self.assertNotIn('name="sistema_logistica"', html_form)
+        self.assertIn('name="sistema_nutricao"', html_form)
+        self.assertIn('Sistema Nutrição Hospitalar', home)
+        self.assertIn('Mapa de Refeições Pacientes', home)
+        self.assertNotIn('Sistema de Gestão de Chamados', home)
+        self.assertNotIn('Sistema de Controle de Pesagem', home)
+        self.assertNotIn('Sistema de Controle de Logística', home)
+        self.assertNotIn('Sistema de Controle de Acesso', home)
+        self.assertIn('Permissões do Sistema Nutrição Hospitalar', home)
 
         headers = {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
         resp = self.client.post('/acessos/novo', data={
@@ -322,6 +347,86 @@ class ExcluirAcessoTest(unittest.TestCase):
         db.session.refresh(colega)
         self.assertEqual(colega.cliente_id, ipanema.id)
         self.assertFalse(colega.cliente_todos)
+
+    def test_gestor_nutricao_so_concede_itens_da_nutricao(self):
+        ipanema = Cliente(nome='Hospital Federal de Ipanema', habilitado_nutricao=True)
+        db.session.add(ipanema)
+        db.session.commit()
+        gestor = Usuario(
+            nome='Gestor Ipanema',
+            email='gestor.concede@example.com',
+            senha=generate_password_hash('x'),
+            tipo='operador',
+            ativo=True,
+            perm_portal=True,
+            perm_nutricao=True,
+            somente_nutricao_portal=True,
+            cliente_id=ipanema.id,
+        )
+        colega = Usuario(
+            nome='Colega Perm',
+            email='colega.perm@example.com',
+            senha=generate_password_hash('x'),
+            ativo=True,
+            perm_chamados=True,
+            perm_pesagem=True,
+            perm_portal=True,
+            perm_nutricao=True,
+            setor='Recepção',
+            cliente_id=ipanema.id,
+        )
+        db.session.add_all([gestor, colega])
+        db.session.flush()
+        db.session.add(PermissaoMenu(
+            usuario_id=gestor.id, sistema='portal', menu_key='acessos', permitido=True,
+        ))
+        db.session.add(PermissaoMenu(
+            usuario_id=colega.id, sistema='portal', menu_key='alterar_senha', permitido=True,
+        ))
+        db.session.commit()
+
+        with self.client.session_transaction() as sess:
+            sess['user_id'] = gestor.id
+            sess['user_name'] = gestor.nome
+
+        pesagem = self.client.get('/pesagem')
+        self.assertEqual(pesagem.status_code, 302)
+        self.assertNotIn('/pesagem', pesagem.headers.get('Location', ''))
+
+        headers = {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
+        resp = self.client.post(f'/acessos/{colega.id}/editar', data={
+            'nome': colega.nome,
+            'email': colega.email,
+            'ativo': 'on',
+            'cliente_id': str(ipanema.id),
+            'setor_nutricao': 'Nutricionista Clínica',
+            'sistema_nutricao': 'on',
+            'sistema_chamados': 'on',
+            'sistema_pesagem': 'on',
+            'sistema_acesso': 'on',
+            'sistema_logistica': 'on',
+            'sistema_portal': 'on',
+            'menu_nutricao_estoque': 'on',
+            'menu_nutricao_mapa_refeicoes': 'on',
+            'menu_portal_configuracoes': 'on',
+        }, headers=headers)
+        self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True))
+        db.session.refresh(colega)
+        self.assertTrue(colega.somente_nutricao_portal)
+        self.assertEqual(colega.cliente_id, ipanema.id)
+        self.assertEqual(colega.setor, 'Recepção')
+        self.assertEqual(colega.setor_nutricao, 'Nutricionista Clínica')
+        self.assertTrue(colega.tem_sistema('nutricao'))
+        self.assertTrue(colega.tem_menu('nutricao', 'estoque'))
+        self.assertTrue(colega.tem_menu('nutricao', 'mapa_refeicoes'))
+        self.assertFalse(colega.tem_sistema('chamados'))
+        self.assertFalse(colega.tem_sistema('pesagem'))
+        self.assertFalse(colega.tem_sistema('acesso'))
+        self.assertFalse(colega.tem_sistema('logistica'))
+        self.assertTrue(colega.perm_portal)
+        self.assertTrue(colega.tem_menu('portal', 'alterar_senha'))
+        self.assertIsNone(colega.menus.filter_by(sistema='portal', menu_key='configuracoes').first())
+        self.assertFalse(colega.tem_menu('chamados', 'dashboard'))
 
 
 if __name__ == '__main__':

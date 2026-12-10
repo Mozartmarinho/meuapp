@@ -418,6 +418,8 @@ class Usuario(db.Model):
         return bool(getattr(self, f'perm_{sistema}', False))
 
     def tem_menu(self, sistema, menu_key):
+        if self.escopo_somente_nutricao_portal() and sistema not in ('nutricao', 'portal'):
+            return False
         if self.is_master or self.tipo == 'admin':
             return True
         if not self.tem_sistema(sistema):

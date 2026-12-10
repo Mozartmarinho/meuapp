@@ -100,6 +100,7 @@
                     <label for="telefone">Telefone</label>
                     <input type="text" id="telefone" name="telefone" value="{{ acesso.telefone if acesso and acesso.telefone else '' }}">
                 </div>
+                {% if not escopo_nutricao %}
                 <div class="form-group">
                     <label for="setor">Setor (chamados)</label>
                     <div class="setor-field-row">
@@ -112,6 +113,7 @@
                         <button type="button" class="btn-setor-plus" data-setor-tipo="chamados" title="Adicionar função ou setor" aria-label="Adicionar setor de chamados">+</button>
                     </div>
                 </div>
+                {% endif %}
                 <div class="form-group">
                     <label for="senha">Senha {{ '' if not acesso else '(deixe em branco para manter)' }}</label>
                     <input type="password" id="senha" name="senha" {{ 'required' if not acesso else '' }}>
@@ -129,13 +131,15 @@
                     </div>
                 </div>
                 <div class="form-group">
+                    {% if escopo_nutricao %}
+                    <input type="hidden" name="somente_nutricao_portal" value="on">
+                    {% endif %}
                     <label class="check" for="acesso-somente-nutricao">
-                        <input type="checkbox" name="somente_nutricao_portal" id="acesso-somente-nutricao" value="on"
-                            {{ 'checked' if acesso and acesso.somente_nutricao_portal and not acesso.is_master else '' }}
-                            {{ 'disabled' if acesso and acesso.is_master else '' }}>
+                        <input type="checkbox" {% if not escopo_nutricao %}name="somente_nutricao_portal"{% endif %} id="acesso-somente-nutricao" value="on"
+                            {% if escopo_nutricao %}checked disabled{% else %}{{ 'checked' if acesso and acesso.somente_nutricao_portal and not acesso.is_master else '' }} {{ 'disabled' if acesso and acesso.is_master else '' }}{% endif %}>
                         Somente nutrição e portal
                     </label>
-                    <p id="acesso-somente-hint" style="margin-top:6px;font-size:.82rem;color:var(--muted)">Com um cliente marcado, este cadastro só vê as ativações da nutrição e as opções do portal.</p>
+                    <p id="acesso-somente-hint" style="margin-top:6px;font-size:.82rem;color:var(--muted)">{% if escopo_nutricao %}Este acesso só libera itens do Sistema Nutrição Hospitalar. Chamados, pesagem, acesso e logística não aparecem.{% else %}Com um cliente marcado, este cadastro só vê as ativações da nutrição e as opções do portal.{% endif %}</p>
                 </div>
                 <div class="form-group full">
                     <label for="cliente_id">Cliente</label>
@@ -167,7 +171,7 @@
             {% if acesso and acesso.is_master %}
             <div class="alert alert-success">Conta master com acesso total a todos os sistemas e abas.</div>
             {% endif %}
-            <h2 style="margin:8px 0 12px;color:#0D2B5C;font-size:20px;font-family:Rajdhani,sans-serif">Permissão por sistema</h2>
+            <h2 style="margin:8px 0 12px;color:#0D2B5C;font-size:20px;font-family:Rajdhani,sans-serif">{% if escopo_nutricao %}Permissões do Sistema Nutrição Hospitalar{% else %}Permissão por sistema{% endif %}</h2>
             {% for chave, meta in sistemas.items() %}
             {% set sistema_on = acesso.tem_sistema(chave) if acesso else false %}
             <div class="sistema" data-sistema="{{ chave }}">
@@ -264,12 +268,16 @@
         var cli = document.getElementById('cliente_id');
         var hint = document.getElementById('acesso-somente-hint');
         if (!escopo || !cli) return;
+        var ESCOPO_NUTRICAO = {{ (escopo_nutricao or false) | tojson }};
         function ativo() {
+            if (ESCOPO_NUTRICAO) return true;
             return escopo.checked && !escopo.disabled && !!cli.value;
         }
         function hintTexto() {
             if (!hint) return;
-            if (escopo.checked && !cli.value) {
+            if (ESCOPO_NUTRICAO) {
+                hint.textContent = 'Este acesso só libera itens do Sistema Nutrição Hospitalar. Chamados, pesagem, acesso e logística não aparecem.';
+            } else if (escopo.checked && !cli.value) {
                 hint.textContent = 'Selecione um cliente para este cadastro ver só a nutrição e as opções do portal.';
             } else if (ativo()) {
                 hint.textContent = 'Este cadastro só vê as ativações do sistema de nutrição e as opções do portal.';
