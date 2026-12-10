@@ -416,10 +416,23 @@ def ensure_chamados_schema():
         insp = inspect(db.engine)
         tables = set(insp.get_table_names())
         if 'chamado_fotos' in tables:
-            foto_cols = {c['name'] for c in insp.get_columns('chamado_fotos')}
-            if 'tipo' not in foto_cols:
+            foto_info = {c['name']: c for c in insp.get_columns('chamado_fotos')}
+            if 'tipo' not in foto_info:
                 db.session.execute(text(
                     "ALTER TABLE chamado_fotos ADD COLUMN tipo VARCHAR(20) NULL DEFAULT 'conserto'"
+                ))
+                db.session.commit()
+            # Produção tem `filename` NOT NULL sem default (erro 1364 ao gravar a foto).
+            # Bancos novos, criados só pelo modelo antigo, não têm a coluna.
+            if 'filename' not in foto_info:
+                db.session.execute(text(
+                    'ALTER TABLE chamado_fotos ADD COLUMN filename VARCHAR(255) NULL'
+                ))
+                db.session.commit()
+            elif db.engine.dialect.name == 'mysql' and foto_info['filename'].get('nullable') is False:
+                tipo_sql = foto_info['filename']['type'].compile(dialect=db.engine.dialect)
+                db.session.execute(text(
+                    f'ALTER TABLE chamado_fotos MODIFY COLUMN filename {tipo_sql} NULL'
                 ))
                 db.session.commit()
         if 'chamado_conhecimentos' in tables:
@@ -1094,6 +1107,11 @@ def ensure_operacao_chamados_schema():
                 ativa=True,
             ))
         db.session.commit()
+    except Exception:
+        db.session.rollback()
+    try:
+        from integracao_manutencao import alinhar_chamados_em_integracao
+        alinhar_chamados_em_integracao()
     except Exception:
         db.session.rollback()
 

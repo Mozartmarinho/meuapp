@@ -54,6 +54,7 @@ from models import (
     SETOR_COMPRAS,
     STATUS_AGUARDAR_PECA,
     STATUS_ENCAMINHADO,
+    STATUS_AGUARDANDO_INTEGRACAO,
     STATUS_REAGENDADO,
     STATUS_DEVOLVIDO,
     STATUS_SILENCIA_TOQUE,
@@ -257,6 +258,7 @@ ESTAGIOS_TICKET = (
     ('reagendado', 'Reagendado', (STATUS_REAGENDADO,)),
     ('atendimento', 'Em Atendimento', ('Em Andamento',)),
     ('desenvolvimento', 'Em Desenvolvimento', (STATUS_ENCAMINHADO, STATUS_DEVOLVIDO)),
+    ('integracao', 'Aguardando retorno integração', (STATUS_AGUARDANDO_INTEGRACAO,)),
 )
 
 
@@ -1092,6 +1094,8 @@ def _alertas_sla_e_parada(chamados_abertos):
                     'setor_destino': c.mesa.nome if c.mesa else (c.setor_destino or ''),
                     'url_atender': url,
                 })
+        if (c.status or '') == STATUS_AGUARDANDO_INTEGRACAO:
+            continue
         ult = _ultima_movimentacao(c)
         if ult and (agora - ult) >= timedelta(hours=TICKET_PARADO_HORAS):
             items.append({
@@ -1106,7 +1110,10 @@ def _alertas_sla_e_parada(chamados_abertos):
 
 
 def _status_inicial_novo():
-    allowed = {'Pendente', 'Em Andamento', STATUS_AGUARDAR_PECA, STATUS_ENCAMINHADO, STATUS_REAGENDADO, STATUS_DEVOLVIDO}
+    allowed = {
+        'Pendente', 'Em Andamento', STATUS_AGUARDAR_PECA, STATUS_ENCAMINHADO,
+        STATUS_AGUARDANDO_INTEGRACAO, STATUS_REAGENDADO, STATUS_DEVOLVIDO,
+    }
     status = (request.args.get('status') or 'Pendente').strip()
     return status if status in allowed else 'Pendente'
 
@@ -1386,6 +1393,8 @@ def _pendencias_chamados(usuario):
             and not atribuido_para_mim
         ):
             continue
+        if (chamado.status or '') == STATUS_AGUARDANDO_INTEGRACAO:
+            continue
         if chamado.id in seen:
             continue
         seen.add(chamado.id)
@@ -1478,6 +1487,7 @@ def _salvar_fotos_chamado(chamado, atendimento, arquivos, tipo=TIPO_FOTO_CONSERT
             atendimento_id=atendimento.id if atendimento else None,
             caminho=f'uploads/chamados/{fname}',
             nome_original=original,
+            filename=fname[:255],
             tipo=tipo,
         ))
 
@@ -3679,7 +3689,10 @@ def api_campanha_ticket():
         return jsonify(vazio)
     after_id = request.args.get('after_id', type=int) or 0
     latest = db.session.query(func.max(Chamado.id)).scalar() or 0
-    filtros = [~Chamado.status.in_(STATUS_FECHADOS)]
+    filtros = [
+        ~Chamado.status.in_(STATUS_FECHADOS),
+        Chamado.status != STATUS_AGUARDANDO_INTEGRACAO,
+    ]
     if after_id > 0:
         filtros.append(Chamado.id > after_id)
     else:
@@ -3930,7 +3943,10 @@ def atender_chamado(id):
         chamado.encaminhamento_instrucoes = instrucoes
         chamado.encaminhado_por_id = user.id
         chamado.encaminhado_em = datetime.utcnow()
-        chamado.status = STATUS_AGUARDAR_PECA if aguardar_peca else STATUS_ENCAMINHADO
+        if setor_api:
+            chamado.status = STATUS_AGUARDANDO_INTEGRACAO
+        else:
+            chamado.status = STATUS_AGUARDAR_PECA if aguardar_peca else STATUS_ENCAMINHADO
         hop_tipo = TIPO_HOP_PECA if aguardar_peca else TIPO_HOP_ENCAMINHAR
         hop_de, hop_para = de_setor, setor
     elif acao == 'finalizar':
@@ -4017,6 +4033,10 @@ def atender_chamado(id):
         chamado.atendendo_em = None
         if not chamado.atendente_id:
             chamado.atendente_id = user.id
+    if setor_api:
+        chamado.atribuido_usuario_id = None
+        chamado.atendente_id = None
+        chamado.atendendo_em = None
 
     pendencia_aberta = not status_fechado(chamado.status)
     usuario_atendimento = user.id
@@ -4148,7 +4168,7 @@ def atender_chamado(id):
             if aviso_api.get('duplicado'):
                 msg += ' A OS já estava na integração. A situação foi atualizada.'
             else:
-                msg += ' Enviado à integração (MeuSGS).'
+                msg += ' Enviado à integração (MeuSGS). Fica aguardando retorno, piscando vermelho.'
         else:
             msg += ' Não foi enviado à integração: %s' % (aviso_api.get('erro') or 'falha')
     return jsonify({

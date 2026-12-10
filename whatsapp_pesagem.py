@@ -731,8 +731,8 @@ def send_whatsapp(telefone, texto):
         return {'ok': False, 'error': str(exc)}
 
 
-def send_whatsapp_documento(telefone, arquivo, filename, caption=''):
-    """Envia um PDF pela ponte (WhatsApp Web)."""
+def send_whatsapp_documento(telefone, arquivo, filename, caption='', mimetype=None):
+    """Envia um arquivo pela ponte (WhatsApp Web)."""
     if _disabled():
         return {'ok': False, 'error': 'WhatsApp desabilitado neste ambiente.'}
     raw = str(telefone or '').strip()
@@ -757,7 +757,7 @@ def send_whatsapp_documento(telefone, arquivo, filename, caption=''):
     payload = {
         'to': to,
         'filename': (filename or 'documento.pdf')[:120],
-        'mimetype': 'application/pdf',
+        'mimetype': mimetype or 'application/pdf',
         'data': base64.b64encode(arquivo).decode('ascii'),
         'caption': (caption or '').strip(),
     }
@@ -769,6 +769,20 @@ def send_whatsapp_documento(telefone, arquivo, filename, caption=''):
         return data if isinstance(data, dict) else {'ok': True}
     except (requests.RequestException, ValueError) as exc:
         return {'ok': False, 'error': str(exc)}
+
+
+def send_whatsapp_imagem(telefone, arquivo, filename, caption=''):
+    """Envia a foto de confirmação da integração pela mesma ponte."""
+    nome = (filename or 'confirmacao.jpg')[:120]
+    ext = nome.rsplit('.', 1)[-1].lower() if '.' in nome else 'jpg'
+    mime = {
+        'jpg': 'image/jpeg',
+        'jpeg': 'image/jpeg',
+        'png': 'image/png',
+        'webp': 'image/webp',
+        'gif': 'image/gif',
+    }.get(ext, 'image/jpeg')
+    return send_whatsapp_documento(telefone, arquivo, nome, caption, mimetype=mime)
 
 
 def _ja_enviou(destino_id, dia, tipo):

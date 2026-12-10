@@ -24,13 +24,20 @@ import requests
 from sqlalchemy.dialects.mysql import MEDIUMTEXT
 
 from models import (
+    ChamadoAtendimento,
+    ChamadoEncaminhamento,
     ChamadoFoto,
+    ChamadoTecnico,
+    STATUS_AGUARDANDO_INTEGRACAO,
+    TIPO_FOTO_CONSERTO,
     TIPO_FOTO_ENCAMINHAMENTO,
+    TIPO_HOP_DEVOLVER,
     _fold_setor,
     db,
     fmt_brasilia,
     normalizar_setor_chamado,
     now_brasilia,
+    status_fechado,
     to_brasilia_naive,
 )
 
@@ -368,6 +375,7 @@ def baixar_fotos_servico(numero_os, fotos):
 def aplicar_retorno(row, payload, origem, http_status=200):
     if not isinstance(payload, dict):
         payload = {}
+    situacao_antes = (row.situacao or '')
     situacao = (payload.get('situacao') or '')[:40] or None
     if situacao:
         row.situacao = situacao
@@ -407,6 +415,9 @@ def aplicar_retorno(row, payload, origem, http_status=200):
         situacao=situacao,
         corpo=row.payload_retorno_json,
     )
+    if (row.situacao or '') in _SITUACOES_FIM and situacao_antes not in _SITUACOES_FIM:
+        _devolver_para_mesa(row)
+        _avisar_gestor_retorno(row)
 
 
 def _preencher_envio(row, chamado, usuario, quando, servico, meta, payload_auditoria):
@@ -496,6 +507,7 @@ def enviar_encaminhamento(chamado, usuario, atendimento=None, origem='post'):
         aplicar_retorno(row, data, origem='post', http_status=status)
     elif not row.situacao:
         row.situacao = 'aguardando_aceite'
+    _marcar_aguardando_se_aberto(row)
     db.session.commit()
     return {
         'ok': True,
@@ -655,3 +667,220 @@ def eventos_de(row, limite=30):
         .limit(limite)
         .all()
     )
+
+
+def _resumo_retorno(row):
+    linhas = ['Retorno da integração.']
+    linhas.append('OS do outro sistema: %s' % (row.os_sgs or '—'))
+    linhas.append('Técnico que executou: %s' % (row.executado_por or '—'))
+    linhas.append('Data da execução: %s' % (fmt_brasilia(row.concluido_em) or '—'))
+    if row.o_que_foi_feito:
+        linhas.append('O que foi feito: %s' % row.o_que_foi_feito.strip())
+    if row.recusa_motivo:
+        linhas.append('Motivo: %s' % row.recusa_motivo.strip())
+    return '\n'.join(linhas)
+
+
+def texto_retorno_gestor(row):
+    """WhatsApp do gestor da mesa: OS, técnico, data e a fila de volta."""
+    chamado = row.chamado
+    mesa = row.mesa or ''
+    if not mesa and chamado is not None and getattr(chamado, 'mesa', None):
+        mesa = chamado.mesa.nome or ''
+    linhas = [
+        '*Retorno da integração*',
+        'Ticket: %s' % (row.numero_os or '—'),
+        'OS do outro sistema: %s' % (row.os_sgs or '—'),
+        'Técnico que executou: %s' % (row.executado_por or '—'),
+        'Data da execução: %s' % (fmt_brasilia(row.concluido_em) or '—'),
+    ]
+    if mesa:
+        linhas.append(
+            'Voltou para a fila da mesa %s. Qualquer técnico dessa mesa pode atender.' % mesa
+        )
+    if row.o_que_foi_feito:
+        linhas.append('O que foi feito: %s' % row.o_que_foi_feito.strip())
+    if row.recusa_motivo:
+        linhas.append('Motivo: %s' % row.recusa_motivo.strip())
+    return '\n'.join(linhas)
+
+
+def _garantir_mesa_envio(row, chamado):
+    """A volta cai na mesa de quem enviou."""
+    if getattr(chamado, 'mesa_id', None):
+        return
+    usuario_id = row.usuario_id or getattr(chamado, 'encaminhado_por_id', None)
+    if not usuario_id:
+        return
+    tecnicos = ChamadoTecnico.query.filter_by(usuario_id=usuario_id, ativo=True).all()
+    for tec in tecnicos:
+        ids = list(tec.mesas_ids or [])
+        if not ids:
+            continue
+        chamado.mesa_id = ids[0]
+        if not row.mesa:
+            mesa = next((m for m in (tec.mesas or []) if m and m.id == ids[0]), None)
+            if mesa and mesa.nome:
+                row.mesa = mesa.nome[:120]
+        return
+
+
+def _anexar_fotos_retorno(chamado, row):
+    try:
+        existentes = {foto.caminho for foto in chamado.fotos.all()}
+    except Exception:
+        existentes = set()
+    for item in fotos_retorno(row):
+        if not isinstance(item, dict):
+            continue
+        caminho = (item.get('caminho') or '').replace('\\', '/').strip()
+        if not caminho or caminho in existentes or '..' in caminho:
+            continue
+        nome = (item.get('nome') or Path(caminho).name or 'confirmacao.jpg')[:200]
+        db.session.add(ChamadoFoto(
+            chamado_id=chamado.id,
+            caminho=caminho[:255],
+            nome_original=nome,
+            filename=nome[:255],
+            tipo=TIPO_FOTO_CONSERTO,
+        ))
+        existentes.add(caminho)
+
+
+def _marcar_aguardando_se_aberto(row):
+    chamado = row.chamado if row else None
+    if chamado is None or status_fechado(chamado.status):
+        return
+    if (row.situacao or '') in _SITUACOES_FIM:
+        return
+    if chamado.status == STATUS_AGUARDANDO_INTEGRACAO:
+        return
+    chamado.status = STATUS_AGUARDANDO_INTEGRACAO
+    chamado.atribuido_usuario_id = None
+    chamado.atendente_id = None
+    chamado.atendendo_em = None
+
+
+def _devolver_para_mesa(row):
+    """Retorno da integração volta para a fila da mesa, sem técnico exclusivo."""
+    chamado = row.chamado if row else None
+    if chamado is None or status_fechado(chamado.status):
+        return
+    _garantir_mesa_envio(row, chamado)
+    mesa_nome = row.mesa or ''
+    if not mesa_nome and getattr(chamado, 'mesa', None):
+        mesa_nome = chamado.mesa.nome or ''
+    chamado.status = 'Pendente'
+    chamado.atribuido_usuario_id = None
+    chamado.atendente_id = None
+    chamado.atendendo_em = None
+    chamado.retomar_toque_em = now_brasilia()
+    chamado.setor_destino = None
+    resumo = _resumo_retorno(row)
+    notas = (chamado.atendimento_notas or '').strip()
+    if resumo and resumo not in notas:
+        chamado.atendimento_notas = (notas + '\n\n' + resumo).strip() if notas else resumo
+    usuario_id = row.usuario_id or chamado.encaminhado_por_id or chamado.tecnico_id
+    if usuario_id:
+        db.session.add(ChamadoEncaminhamento(
+            chamado_id=chamado.id,
+            usuario_id=usuario_id,
+            de_setor=(row.setor or 'Integração')[:40],
+            para_setor=(mesa_nome or 'Mesa')[:40],
+            notas=resumo,
+            tipo=TIPO_HOP_DEVOLVER,
+            status='Pendente',
+        ))
+        db.session.add(ChamadoAtendimento(
+            chamado_id=chamado.id,
+            usuario_id=usuario_id,
+            o_que_foi_consertado=resumo,
+            status='Pendente',
+            pendencia_aberta=True,
+        ))
+    _anexar_fotos_retorno(chamado, row)
+
+
+def gestores_da_mesa(mesa_id):
+    """Só o gestor vinculado à mesa que enviou o atendimento."""
+    if not mesa_id:
+        return []
+    from whatsapp_pesagem import normalizar_telefone, telefone_valido
+
+    rows = (
+        ChamadoTecnico.query
+        .filter(
+            ChamadoTecnico.ativo == True,  # noqa: E712
+            ChamadoTecnico.funcao == 'gestor',
+        )
+        .all()
+    )
+    destinos = []
+    vistos = set()
+    for gestor in rows:
+        if mesa_id not in set(gestor.mesas_ids or []):
+            continue
+        phone = normalizar_telefone(gestor.whatsapp)
+        if not telefone_valido(phone) or phone in vistos:
+            continue
+        vistos.add(phone)
+        destinos.append(gestor)
+    return destinos
+
+
+def _arquivo_foto(item):
+    if not isinstance(item, dict):
+        return None
+    caminho = (item.get('caminho') or '').replace('\\', '/').lstrip('/')
+    if not caminho or '..' in caminho:
+        return None
+    arquivo = _RAIZ_STATIC / caminho
+    if not arquivo.is_file():
+        return None
+    return arquivo
+
+
+def _avisar_gestor_retorno(row):
+    try:
+        from whatsapp_pesagem import send_whatsapp, send_whatsapp_imagem
+    except Exception as exc:
+        print('Falha ao avisar gestor da mesa no WhatsApp: %s' % exc)
+        return
+    chamado = row.chamado
+    mesa_id = getattr(chamado, 'mesa_id', None) if chamado is not None else None
+    texto = texto_retorno_gestor(row)
+    fotos = []
+    for item in fotos_retorno(row):
+        arquivo = _arquivo_foto(item)
+        if arquivo is not None:
+            fotos.append((item, arquivo))
+    for gestor in gestores_da_mesa(mesa_id):
+        try:
+            send_whatsapp(gestor.whatsapp, texto)
+            for indice, (item, arquivo) in enumerate(fotos):
+                nome = (item.get('nome') if isinstance(item, dict) else None) or arquivo.name
+                caption = 'Foto de confirmação' if indice == 0 else ''
+                send_whatsapp_imagem(gestor.whatsapp, arquivo.read_bytes(), nome, caption)
+        except Exception as exc:
+            print('Falha ao avisar gestor da mesa no WhatsApp: %s' % exc)
+
+
+def alinhar_chamados_em_integracao():
+    """Chamado já enviado e ainda sem retorno fica aguardando, fora do estouro."""
+    linhas = (
+        IntegracaoManutencao.query
+        .filter(IntegracaoManutencao.envio_ok.is_(True))
+        .filter(db.or_(
+            IntegracaoManutencao.situacao.is_(None),
+            ~IntegracaoManutencao.situacao.in_(tuple(_SITUACOES_FIM)),
+        ))
+        .all()
+    )
+    mudou = False
+    for row in linhas:
+        antes = row.chamado.status if row.chamado is not None else None
+        _marcar_aguardando_se_aberto(row)
+        if row.chamado is not None and row.chamado.status != antes:
+            mudou = True
+    if mudou:
+        db.session.commit()

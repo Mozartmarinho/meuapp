@@ -26,6 +26,7 @@
                 <option value="Em Andamento" {% if status_filtro == 'Em Andamento' %}selected{% endif %}>Em Andamento</option>
                 <option value="Aguardar peça" {% if status_filtro == 'Aguardar peça' %}selected{% endif %}>Aguardar peça</option>
                 <option value="Encaminhado" {% if status_filtro == 'Encaminhado' %}selected{% endif %}>Encaminhado</option>
+                <option value="Aguardando retorno integração" {% if status_filtro == 'Aguardando retorno integração' %}selected{% endif %}>Aguardando retorno integração</option>
                 <option value="Atendido" {% if status_filtro == 'Atendido' %}selected{% endif %}>Atendido</option>
                 <option value="Concluído" {% if status_filtro == 'Concluído' %}selected{% endif %}>Concluído</option>
             </select>
@@ -69,6 +70,7 @@
                         <option value="Em Andamento" {% if chamado.status == 'Em Andamento' %}selected{% endif %}>Em Andamento</option>
                         <option value="Aguardar peça" {% if chamado.status == 'Aguardar peça' %}selected{% endif %}>Aguardar peça</option>
                         <option value="Encaminhado" {% if chamado.status == 'Encaminhado' %}selected{% endif %}>Encaminhado</option>
+                        <option value="Aguardando retorno integração" {% if chamado.status == 'Aguardando retorno integração' %}selected{% endif %}>Aguardando retorno integração</option>
                         <option value="Atendido" {% if chamado.status == 'Atendido' %}selected{% endif %}>Atendido</option>
                         <option value="Concluído" {% if chamado.status == 'Concluído' %}selected{% endif %}>Concluído</option>
                     </select>

@@ -51,6 +51,7 @@
                 <option>Em Andamento</option>
                 <option>Aguardar peça</option>
                 <option>Encaminhado</option>
+                <option>Aguardando retorno integração</option>
                 <option>Reagendado</option>
                 <option>Devolvido</option>
                 <option>Atendido</option>
@@ -112,7 +113,7 @@
                             <td><a class="mdk-num" href="{{ url_for('main.ver_chamado', id=c.id) }}">{{ c.numero_chamado }}</a></td>
                             <td>{{ ticket_title(c)|truncate(70, True) }}{% if c.status == 'Reagendado' and c.data_reagendamento %} <span class="tk-reagenda">{{ c.data_reagendamento.strftime('%d/%m/%Y') }}</span>{% endif %}</td>
                             <td>{{ c.cliente.nome if c.cliente else 'N/A' }}</td>
-                            <td>{% if c.setor_destino %}<span class="setor-blink">{{ c.setor_destino }}</span>{% else %}—{% endif %}</td>
+                            <td>{% if c.status == 'Aguardando retorno integração' %}<span class="integracao-blink">Aguardando retorno integração</span>{% elif c.setor_destino %}<span class="setor-blink">{{ c.setor_destino }}</span>{% else %}—{% endif %}</td>
                             <td><span class="priority-{{ c.prioridade|lower|replace('é', 'e') }}">{{ c.prioridade }}</span></td>
                             <td>{{ c.data_inicio_atendimento.strftime('%d/%m/%Y %H:%M') if c.data_inicio_atendimento else '—' }}</td>
                             <td>{{ c.data_conclusao.strftime('%d/%m/%Y %H:%M') if c.data_conclusao else '—' }}</td>
@@ -157,8 +158,8 @@
                             <td><a class="mdk-num" href="{{ url_for('main.ver_chamado', id=c.id) }}">{{ c.numero_chamado }}</a></td>
                             <td>{{ ticket_title(c)|truncate(70, True) }}</td>
                             <td>{{ c.cliente.nome if c.cliente else 'N/A' }}</td>
-                            <td>{% if c.setor_destino %}<span class="setor-blink">{{ c.setor_destino }}</span>{% else %}—{% endif %}</td>
-                            <td>{{ c.status }}</td>
+                            <td>{% if c.status == 'Aguardando retorno integração' %}<span class="integracao-blink">Aguardando retorno integração</span>{% elif c.setor_destino %}<span class="setor-blink">{{ c.setor_destino }}</span>{% else %}—{% endif %}</td>
+                            <td>{% if c.status == 'Aguardando retorno integração' %}<span class="integracao-blink">{{ c.status }}</span>{% else %}{{ c.status }}{% endif %}</td>
                             <td>{{ c.data_inicio_atendimento.strftime('%d/%m/%Y %H:%M') if c.data_inicio_atendimento else '—' }}</td>
                             <td>{{ c.data_conclusao.strftime('%d/%m/%Y %H:%M') if c.data_conclusao else '—' }}</td>
                             <td class="acoes-cell">
@@ -200,6 +201,7 @@
                         </div>
                     </div>
                     <p class="mdk-ktitle">{{ ticket_title(c)|truncate(90, True) }}</p>
+                    {% if c.status == 'Aguardando retorno integração' %}<p class="integracao-blink">Aguardando retorno integração</p>{% endif %}
                     <p class="mdk-kmeta">{{ c.cliente.nome if c.cliente else 'N/A' }}{% if c.status == 'Reagendado' and c.data_reagendamento %} · {{ c.data_reagendamento.strftime('%d/%m/%Y') }}{% endif %}</p>
                     <div class="mdk-kfoot">
                         <span class="mdk-aberto">Aberto</span>
@@ -277,6 +279,7 @@
                         <option value="Em Andamento">Em Andamento</option>
                         <option value="Aguardar peça">Aguardar peça</option>
                         <option value="Encaminhado">Encaminhado</option>
+                        <option value="Aguardando retorno integração">Aguardando retorno integração</option>
                         <option value="Reagendado">Reagendado</option>
                         <option value="Devolvido">Devolvido</option>
                         <option value="Atendido">Atendido</option>
@@ -1446,6 +1449,7 @@ body.modal-open { overflow: hidden; }
     const STATUS_SEM_TOQUE = {
         'Aguardar peça': true,
         'Encaminhado': true,
+        'Aguardando retorno integração': true,
         'Reagendado': true
     };
     function isoLocal(d) {

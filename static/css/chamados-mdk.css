@@ -627,6 +627,7 @@ button.mdk-hbar:hover, button.mdk-hbar:focus-visible { background: #f4fbf9; outl
 .mdk-placeholder p { color: var(--mdk-muted, #8a97a6); margin: 0; }
 .mdk-hidden { display: none !important; }
 .setor-blink { color: #6f42c1; font-weight: 700; animation: mdkBlink 1.2s ease-in-out infinite; }
+.integracao-blink { color: #c0392b; font-weight: 700; animation: mdkBlink 0.8s ease-in-out infinite; }
 @keyframes mdkBlink { 50% { opacity: 0.35; } }
 
 .mdk-rel-cat h1 { font-family: var(--font-body); font-size: 1.45rem; margin: 0 0 0.8rem; }

@@ -107,7 +107,7 @@
                     <div class="mdk-field"><label>Tipo</label><div class="val">{{ chamado.tipo_servico or '—' }}</div></div>
                     <div class="mdk-field"><label>Prioridade</label><div class="val">{{ chamado.prioridade }}</div></div>
                     <div class="mdk-field"><label>Área / setor</label><div class="val">{{ chamado.setor_destino or user_setor or '—' }}</div></div>
-                    <div class="mdk-field"><label>Status</label><div class="val">{{ chamado.status }}</div></div>
+                    <div class="mdk-field"><label>Status</label><div class="val">{% if chamado.status == 'Aguardando retorno integração' %}<span class="integracao-blink">Aguardando retorno integração</span>{% else %}{{ chamado.status }}{% endif %}</div></div>
                     {% if chamado.data_reagendamento %}
                     <div class="mdk-field"><label>Reagendado para</label><div class="val">{{ chamado.data_reagendamento.strftime('%d/%m/%Y') }}</div></div>
                     {% endif %}
@@ -124,7 +124,8 @@
                         {% if sla %}
                         <div class="val">
                             Atendimento {{ sla.horas_atendimento }}h · {{ sla.venc_atendimento.strftime('%d/%m/%Y %H:%M') }}
-                            {% if sla.atendimento_vencido %}<span class="mdk-sla-bad">vencido</span>
+                            {% if sla.atendimento_pausado %}<span class="integracao-blink">aguardando retorno da integração</span>
+                            {% elif sla.atendimento_vencido %}<span class="mdk-sla-bad">vencido</span>
                             {% elif sla.atendimento_proximo %}<span class="mdk-sla-warn">próximo</span>{% endif %}
                         </div>
                         <div class="val">

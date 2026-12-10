@@ -928,6 +928,17 @@ textarea:focus {
     animation: setor-pulse 1.2s ease-in-out infinite;
 }
 
+.integracao-blink {
+    color: #c0392b;
+    font-weight: 700;
+    animation: integracao-pulse 0.8s ease-in-out infinite;
+}
+
+@keyframes integracao-pulse {
+    0%, 100% { color: #c0392b; opacity: 1; }
+    50% { color: #c0392b; opacity: 0.2; }
+}
+
 @keyframes setor-pulse {
     0%, 100% { color: var(--brand-navy); opacity: 1; }
     50% { color: #e67e22; opacity: 0.88; }

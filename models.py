@@ -49,9 +49,15 @@ TIPO_SETOR_NUTRICAO = 'nutricao'
 SETOR_COMPRAS = 'Compras'
 STATUS_AGUARDAR_PECA = 'Aguardar peça'
 STATUS_ENCAMINHADO = 'Encaminhado'
+STATUS_AGUARDANDO_INTEGRACAO = 'Aguardando retorno integração'
 STATUS_REAGENDADO = 'Reagendado'
 STATUS_DEVOLVIDO = 'Devolvido'
-STATUS_SILENCIA_TOQUE = (STATUS_AGUARDAR_PECA, STATUS_ENCAMINHADO, STATUS_REAGENDADO)
+STATUS_SILENCIA_TOQUE = (
+    STATUS_AGUARDAR_PECA,
+    STATUS_ENCAMINHADO,
+    STATUS_REAGENDADO,
+    STATUS_AGUARDANDO_INTEGRACAO,
+)
 STATUS_ATENDIDO = 'Atendido'
 STATUS_CONCLUIDO = 'Concluído'
 STATUS_FECHADOS = (STATUS_ATENDIDO, STATUS_CONCLUIDO)
@@ -1005,6 +1011,9 @@ class ChamadoFoto(db.Model):
     atendimento_id = db.Column(db.Integer, db.ForeignKey('chamado_atendimentos.id'))
     caminho = db.Column(db.String(255), nullable=False)
     nome_original = db.Column(db.String(200))
+    # Legado do MySQL de produção: NOT NULL e sem default. O INSERT omite a
+    # coluna e o encaminhamento com foto falha (erro 1364).
+    filename = db.Column(db.String(255))
     # conserto = o que foi consertado; encaminhamento = o que precisa fazer
     tipo = db.Column(db.String(20), default=TIPO_FOTO_CONSERTO)
     data_criacao = db.Column(db.DateTime, default=datetime.utcnow)
@@ -1472,6 +1481,37 @@ def sla_horas_contrato(contrato):
     return int(at_h or padrao[0]), int(sol_h or padrao[1])
 
 
+def _pausa_hora_atendimento(chamado):
+    """Tempo na integração não entra no estouro da hora de atendimento.
+
+    Enquanto o outro setor não devolve, a pausa segue aberta e o prazo
+    não vence. Depois da volta, só o tempo de espera é somado ao prazo.
+    """
+    status = (getattr(chamado, 'status', None) or '')
+    aguardando = status == STATUS_AGUARDANDO_INTEGRACAO
+    chamado_id = getattr(chamado, 'id', None)
+    if not chamado_id:
+        return timedelta(0), aguardando
+    try:
+        from integracao_manutencao import IntegracaoManutencao, _SITUACOES_FIM
+        row = IntegracaoManutencao.query.filter_by(chamado_id=chamado_id).first()
+    except Exception:
+        return timedelta(0), aguardando
+    if row is None or not getattr(row, 'enviado_em', None):
+        return timedelta(0), aguardando
+    terminal = (row.situacao or '') in _SITUACOES_FIM
+    if terminal:
+        fim = row.atualizado_em or row.concluido_em or row.enviado_em
+    else:
+        fim = now_brasilia()
+        if status in (STATUS_AGUARDANDO_INTEGRACAO, STATUS_ENCAMINHADO):
+            aguardando = True
+    delta = fim - row.enviado_em
+    if getattr(delta, 'total_seconds', None) is None or delta.total_seconds() < 0:
+        delta = timedelta(0)
+    return delta, aguardando
+
+
 def sla_do_chamado(chamado):
     criado = getattr(chamado, 'data_criacao', None)
     if not criado:
@@ -1494,7 +1534,8 @@ def sla_do_chamado(chamado):
         fonte = 'contrato'
     else:
         at_h, sol_h = sla_horas_prioridade(getattr(chamado, 'prioridade', None))
-    venc_at = criado + timedelta(hours=at_h)
+    pausa, aguardando_integracao = _pausa_hora_atendimento(chamado)
+    venc_at = criado + timedelta(hours=at_h) + pausa
     venc_sol = criado + timedelta(hours=sol_h)
     agora = datetime.utcnow()
     fechado = status_fechado(getattr(chamado, 'status', None))
@@ -1506,10 +1547,11 @@ def sla_do_chamado(chamado):
         'horas_solucao': sol_h,
         'venc_atendimento': venc_at,
         'venc_solucao': venc_sol,
-        'atendimento_vencido': (not fechado) and venc_at < agora,
+        'atendimento_vencido': (not fechado) and (not aguardando_integracao) and venc_at < agora,
         'solucao_vencida': (not fechado) and venc_sol < agora,
-        'atendimento_proximo': (not fechado) and 0 <= rest_at <= SLA_ALERTA_HORAS,
+        'atendimento_proximo': (not fechado) and (not aguardando_integracao) and 0 <= rest_at <= SLA_ALERTA_HORAS,
         'solucao_proxima': (not fechado) and 0 <= rest_sol <= SLA_ALERTA_HORAS,
+        'atendimento_pausado': aguardando_integracao,
         'fechado': fechado,
         'fonte': fonte,
         'contrato': contrato,
