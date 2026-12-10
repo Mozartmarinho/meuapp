@@ -373,7 +373,30 @@
         #modal-clientes .acessos-table th { font-size: 9px; }
         #modal-acessos .badge,
         #modal-clientes .badge { padding: 3px 7px; font-size: 8px; }
-        .acessos-filtro { position: relative; margin: 0 0 0.75rem; }
+        .acessos-filtros {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(168px, 260px);
+            gap: 8px;
+            align-items: center;
+            margin: 0 0 0.75rem;
+        }
+        .acessos-filtro { position: relative; margin: 0; }
+        .acessos-filtro-cliente select {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #d5e0ee;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            font-family: inherit;
+            font-weight: 600;
+            color: var(--ink);
+            background: #fff;
+        }
+        .acessos-filtro-cliente select:focus {
+            outline: none;
+            border-color: var(--brand-blue);
+            box-shadow: 0 0 0 3px rgba(27, 79, 156, 0.14);
+        }
         .portal-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .acessos-visao { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: #35506f; font-size: 0.9rem; }
         .acessos-visao select {
@@ -409,7 +432,25 @@
             border-color: var(--brand-blue);
             box-shadow: 0 0 0 3px rgba(27, 79, 156, 0.14);
         }
-        #modal-acessos .acessos-filtro { margin: 0 0 0.55rem; }
+        #modal-acessos .acessos-filtros { margin: 0 0 0.55rem; }
+        #modal-acessos .acessos-filtro { margin: 0; }
+        #modal-acessos .acessos-filtro-cliente select {
+            padding: 7px 8px;
+            font-size: 0.7rem;
+            border-radius: 8px;
+            font-weight: 700;
+            color: var(--brand-navy);
+        }
+        .acesso-escopo { display: flex; flex-direction: column; justify-content: flex-end; }
+        .acesso-escopo-hint {
+            display: block;
+            margin-top: 4px;
+            color: #5a6b85;
+            font-size: 0.72rem;
+            line-height: 1.35;
+            font-weight: 600;
+        }
+        #modal-acessos .acesso-escopo-hint { font-size: 0.58rem; }
         #modal-acessos .acessos-filtro i { left: 10px; font-size: 0.68rem; }
         #modal-acessos .acessos-filtro input {
             padding: 7px 10px 7px 28px;
@@ -502,6 +543,7 @@
 
         @media (max-width: 720px) {
             .portal-form .grid { grid-template-columns: 1fr; }
+            .acessos-filtros { grid-template-columns: 1fr; }
         }
 
         .hero {
@@ -794,9 +836,21 @@
                     </div>
                 </div>
                 <div class="portal-alert" id="acessos-lista-msg" hidden></div>
-                <div class="acessos-filtro">
-                    <i class="fas fa-search" aria-hidden="true"></i>
-                    <input type="search" id="acessos-filtro-nome" placeholder="Filtrar por nome" autocomplete="off" aria-label="Filtrar acessos por nome">
+                <div class="acessos-filtros">
+                    <div class="acessos-filtro">
+                        <i class="fas fa-search" aria-hidden="true"></i>
+                        <input type="search" id="acessos-filtro-nome" placeholder="Filtrar por nome" autocomplete="off" aria-label="Filtrar acessos por nome">
+                    </div>
+                    <label class="acessos-filtro-cliente">
+                        <select id="acessos-filtro-cliente" aria-label="Filtrar acessos por cliente">
+                            <option value="">Filtrar por cliente</option>
+                            <option value="__nenhum__">Sem cliente</option>
+                            <option value="todos">Todos os clientes</option>
+                            {% for c in clientes_acesso or [] %}
+                            <option value="{{ c.id }}">{{ c.nome }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
                 </div>
                 <div class="acessos-table-wrap">
                     <table class="acessos-table">
@@ -815,7 +869,7 @@
                         </thead>
                         <tbody id="acessos-tbody">
                             {% for item in acessos %}
-                            <tr data-id="{{ item.id }}" data-nome="{{ item.nome }}">
+                            <tr data-id="{{ item.id }}" data-nome="{{ item.nome }}" data-cliente="{{ 'todos' if item.cliente_todos else (item.cliente_id or '') }}">
                                 <td>
                                     <strong>{{ item.nome }}</strong>
                                     {% if item.is_master %}<div style="font-size:12px;color:#1d4e89">Master</div>{% endif %}
@@ -893,6 +947,13 @@
                                 <button type="button" class="btn-setor-plus" data-setor-tipo="nutricao" title="Adicionar função ou setor" aria-label="Adicionar setor de nutrição">+</button>
                             </div>
                         </div>
+                        <div class="form-group acesso-escopo">
+                            <label class="check" for="acesso-somente-nutricao">
+                                <input type="checkbox" name="somente_nutricao_portal" id="acesso-somente-nutricao" value="on">
+                                Somente nutrição e portal
+                            </label>
+                            <span class="acesso-escopo-hint" id="acesso-somente-hint">Com um cliente marcado, este cadastro só vê as ativações da nutrição e as opções do portal.</span>
+                        </div>
                         <div class="form-group" style="grid-column:1/-1">
                             <label for="acesso-cliente">Cliente</label>
                             <select id="acesso-cliente" name="cliente_id">
@@ -913,7 +974,7 @@
                     <div class="portal-alert success" id="acesso-master-note" hidden>Conta master com acesso total a todos os sistemas e abas.</div>
                     <h3 class="perm-title">Permissão por sistema</h3>
                     {% for chave, meta in sistemas.items() %}
-                    <div class="sistema">
+                    <div class="sistema" data-sistema="{{ chave }}">
                         <label class="check">
                             <input type="checkbox" class="sistema-check" name="sistema_{{ chave }}" data-sistema="{{ chave }}">
                             {{ meta.nome }}
@@ -1463,7 +1524,8 @@
 
         function rowHtml(item) {
             var s = item.sistemas || {};
-            return '<tr data-id="' + item.id + '" data-nome="' + escapeHtml(item.nome) + '">' +
+            var cliKey = item.cliente_todos ? 'todos' : (item.cliente_id ? String(item.cliente_id) : '');
+            return '<tr data-id="' + item.id + '" data-nome="' + escapeHtml(item.nome) + '" data-cliente="' + escapeHtml(cliKey) + '">' +
                 '<td><strong>' + escapeHtml(item.nome) + '</strong>' +
                 (item.is_master ? '<div style="font-size:12px;color:#1d4e89">Master</div>' : '') + '</td>' +
                 '<td>' + escapeHtml(item.email) + '</td>' +
@@ -1542,14 +1604,19 @@
 
         function aplicarFiltroAcessos() {
             var input = document.getElementById('acessos-filtro-nome');
+            var clienteSel = document.getElementById('acessos-filtro-cliente');
             var tbody = document.getElementById('acessos-tbody');
-            if (!input || !tbody) return;
-            var q = textoFiltroAcesso(input.value);
+            if (!tbody) return;
+            var q = textoFiltroAcesso(input ? input.value : '');
+            var cli = clienteSel ? clienteSel.value : '';
             var rows = tbody.querySelectorAll('tr[data-id]');
             var visiveis = 0;
             rows.forEach(function (tr) {
                 var nome = textoFiltroAcesso(tr.getAttribute('data-nome'));
-                var show = !q || nome.indexOf(q) !== -1;
+                var rowCli = tr.getAttribute('data-cliente') || '';
+                var okNome = !q || nome.indexOf(q) !== -1;
+                var okCli = !cli || (cli === '__nenhum__' ? rowCli === '' : rowCli === cli);
+                var show = okNome && okCli;
                 tr.style.display = show ? '' : 'none';
                 if (show) visiveis += 1;
             });
@@ -1557,7 +1624,7 @@
             if (rows.length && visiveis === 0) {
                 if (!vazio) {
                     tbody.insertAdjacentHTML('beforeend',
-                        '<tr class="acessos-filtro-vazio"><td colspan="9">Nenhum acesso encontrado para esse nome.</td></tr>');
+                        '<tr class="acessos-filtro-vazio"><td colspan="9">Nenhum acesso encontrado.</td></tr>');
                 }
             } else if (vazio) {
                 vazio.remove();
@@ -1586,6 +1653,7 @@
         }
 
         document.getElementById('acessos-filtro-nome').addEventListener('input', aplicarFiltroAcessos);
+        document.getElementById('acessos-filtro-cliente').addEventListener('change', aplicarFiltroAcessos);
         document.getElementById('acessos-visao').addEventListener('change', function () {
             var input = document.getElementById('acessos-filtro-nome');
             if (input) input.value = '';
@@ -1615,6 +1683,63 @@
             if (box) box.style.opacity = check.checked ? '1' : '.45';
         }
 
+        function clienteAcessoMarcado() {
+            var cli = document.getElementById('acesso-cliente');
+            return !!(cli && cli.value);
+        }
+
+        function escopoNutricaoAtivo() {
+            var box = document.getElementById('acesso-somente-nutricao');
+            return !!(box && box.checked && !box.disabled && clienteAcessoMarcado());
+        }
+
+        function atualizarHintEscopo() {
+            var hint = document.getElementById('acesso-somente-hint');
+            var box = document.getElementById('acesso-somente-nutricao');
+            if (!hint || !box) return;
+            if (box.checked && !clienteAcessoMarcado()) {
+                hint.textContent = 'Selecione um cliente para este cadastro ver só a nutrição e as opções do portal.';
+            } else if (escopoNutricaoAtivo()) {
+                hint.textContent = 'Este cadastro só vê as ativações do sistema de nutrição e as opções do portal.';
+            } else {
+                hint.textContent = 'Com um cliente marcado, este cadastro só vê as ativações da nutrição e as opções do portal.';
+            }
+        }
+
+        function aplicarEscopoNutricao() {
+            var restrito = escopoNutricaoAtivo();
+            document.querySelectorAll('#form-acesso .sistema').forEach(function (bloco) {
+                var chave = bloco.getAttribute('data-sistema');
+                var check = bloco.querySelector('.sistema-check');
+                var fora = chave !== 'nutricao' && chave !== 'portal';
+                if (restrito && fora) {
+                    bloco.hidden = true;
+                    if (check && !check.disabled) {
+                        if (check.dataset.escopoAntes === undefined) {
+                            check.dataset.escopoAntes = check.checked ? '1' : '0';
+                        }
+                        if (check.checked) {
+                            check.checked = false;
+                            setSistemaState(check);
+                        }
+                    }
+                } else {
+                    bloco.hidden = false;
+                    if (check && check.dataset.escopoAntes !== undefined && !check.disabled) {
+                        var voltar = check.dataset.escopoAntes === '1';
+                        delete check.dataset.escopoAntes;
+                        if (voltar !== check.checked) {
+                            check.checked = voltar;
+                            check.dataset.skipAuto = '1';
+                            setSistemaState(check);
+                            delete check.dataset.skipAuto;
+                        }
+                    }
+                }
+            });
+            atualizarHintEscopo();
+        }
+
         function resetAcessoForm() {
             var form = document.getElementById('form-acesso');
             form.reset();
@@ -1628,12 +1753,22 @@
             document.getElementById('acesso-master-note').hidden = true;
             var cli = document.getElementById('acesso-cliente');
             if (cli) cli.value = '';
+            var escopo = document.getElementById('acesso-somente-nutricao');
+            if (escopo) {
+                escopo.disabled = false;
+                escopo.checked = false;
+            }
+            document.querySelectorAll('#form-acesso .sistema').forEach(function (bloco) {
+                bloco.hidden = false;
+            });
             document.querySelectorAll('#form-acesso .sistema-check').forEach(function (check) {
                 check.disabled = false;
                 check.checked = false;
                 delete check.dataset.skipAuto;
+                delete check.dataset.escopoAntes;
                 setSistemaState(check);
             });
+            atualizarHintEscopo();
         }
 
         function fillAcessoForm(item) {
@@ -1661,6 +1796,11 @@
             document.getElementById('acesso-senha').required = false;
             document.querySelector('label[for="acesso-senha"]').innerHTML = 'Senha (deixe em branco para manter)';
             document.getElementById('acesso-master-note').hidden = !item.is_master;
+            var escopo = document.getElementById('acesso-somente-nutricao');
+            if (escopo) {
+                escopo.disabled = !!item.is_master;
+                escopo.checked = !item.is_master && !!item.somente_nutricao_portal;
+            }
             document.querySelectorAll('#form-acesso .sistema-check').forEach(function (check) {
                 var chave = check.getAttribute('data-sistema');
                 check.disabled = !!item.is_master;
@@ -1677,6 +1817,7 @@
                 if (box) box.style.opacity = check.checked ? '1' : '.45';
                 delete check.dataset.skipAuto;
             });
+            aplicarEscopoNutricao();
         }
 
         function showAcessoForm(item) {
@@ -1768,6 +1909,8 @@
         document.querySelectorAll('#form-acesso .sistema-check').forEach(function (check) {
             check.addEventListener('change', function () { setSistemaState(check); });
         });
+        document.getElementById('acesso-somente-nutricao').addEventListener('change', aplicarEscopoNutricao);
+        document.getElementById('acesso-cliente').addEventListener('change', aplicarEscopoNutricao);
 
         var SETOR_ITENS = { chamados: [], nutricao: [] };
         var setorEditId = null;

@@ -392,6 +392,8 @@ class Usuario(db.Model):
     # cliente_todos=True → vê todos os clientes; cliente_id=X → um cliente; ambos vazios → sem vínculo
     cliente_id = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=True, index=True)
     cliente_todos = db.Column(db.Boolean, default=False)
+    # Com cliente vinculado, o portal deste acesso mostra só nutrição e opções do portal.
+    somente_nutricao_portal = db.Column(db.Boolean, default=False)
     cliente = db.relationship('Cliente', foreign_keys=[cliente_id], backref='usuarios')
     data_criacao = db.Column(db.DateTime, default=datetime.utcnow)
     menus = db.relationship('PermissaoMenu', backref='usuario', cascade='all, delete-orphan', lazy='dynamic')
@@ -399,8 +401,19 @@ class Usuario(db.Model):
     def __repr__(self):
         return f'<Usuario {self.email}>'
 
+    def escopo_somente_nutricao_portal(self):
+        if self.is_master:
+            return False
+        if not bool(getattr(self, 'somente_nutricao_portal', False)):
+            return False
+        return bool(self.cliente_id) or bool(getattr(self, 'cliente_todos', False))
+
     def tem_sistema(self, sistema):
-        if self.is_master or self.tipo == 'admin':
+        if self.is_master:
+            return True
+        if self.escopo_somente_nutricao_portal() and sistema not in ('nutricao', 'portal'):
+            return False
+        if self.tipo == 'admin':
             return True
         return bool(getattr(self, f'perm_{sistema}', False))
 

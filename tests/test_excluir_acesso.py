@@ -9,7 +9,7 @@ sys.path.insert(0, ROOT)
 os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
 from app import create_app  # noqa: E402
-from models import ChamadoTecnico, PermissaoMenu, Usuario, db  # noqa: E402
+from models import ChamadoTecnico, Cliente, PermissaoMenu, Usuario, db  # noqa: E402
 from password_utils import generate_password_hash  # noqa: E402
 
 
@@ -171,6 +171,61 @@ class ExcluirAcessoTest(unittest.TestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertFalse(resp.get_json()['ok'])
         self.assertIsNotNone(Usuario.query.get(op.id))
+
+    def test_painel_acesso_tem_filtro_e_escopo(self):
+        home = self.client.get('/').get_data(as_text=True)
+        self.assertIn('id="acessos-filtro-cliente"', home)
+        self.assertIn('Filtrar por cliente', home)
+        self.assertIn('id="acesso-somente-nutricao"', home)
+        self.assertIn('Somente nutrição e portal', home)
+
+    def test_escopo_nutricao_portal_exige_cliente(self):
+        cli = Cliente(nome='Hospital Teste', habilitado_nutricao=True)
+        db.session.add(cli)
+        db.session.commit()
+        headers = {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
+        base = {
+            'nome': 'Portal Nutri',
+            'email': 'portal.nutri@example.com',
+            'senha': '123456',
+            'ativo': 'on',
+            'somente_nutricao_portal': 'on',
+            'cliente_id': str(cli.id),
+            'sistema_nutricao': 'on',
+            'sistema_portal': 'on',
+            'sistema_chamados': 'on',
+            'sistema_pesagem': 'on',
+            'menu_nutricao_estoque': 'on',
+            'menu_portal_alterar_senha': 'on',
+        }
+        resp = self.client.post('/acessos/novo', data=base, headers=headers)
+        self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True))
+        data = resp.get_json()
+        self.assertTrue(data['ok'])
+        user = Usuario.query.filter_by(email='portal.nutri@example.com').one()
+        self.assertTrue(user.somente_nutricao_portal)
+        self.assertEqual(user.cliente_id, cli.id)
+        self.assertTrue(user.tem_sistema('nutricao'))
+        self.assertTrue(user.tem_sistema('portal'))
+        self.assertTrue(user.tem_menu('nutricao', 'estoque'))
+        self.assertTrue(user.tem_menu('portal', 'alterar_senha'))
+        self.assertFalse(user.tem_sistema('chamados'))
+        self.assertFalse(user.tem_sistema('pesagem'))
+        self.assertFalse(user.tem_sistema('logistica'))
+        self.assertFalse(user.tem_sistema('acesso'))
+        self.assertFalse(user.perm_chamados)
+
+        sem_cliente = dict(base)
+        sem_cliente['email'] = 'sem.cliente@example.com'
+        sem_cliente['nome'] = 'Sem cliente'
+        sem_cliente['cliente_id'] = ''
+        resp2 = self.client.post('/acessos/novo', data=sem_cliente, headers=headers)
+        self.assertEqual(resp2.status_code, 200, resp2.get_data(as_text=True))
+        aberto = Usuario.query.filter_by(email='sem.cliente@example.com').one()
+        self.assertTrue(aberto.somente_nutricao_portal)
+        self.assertFalse(aberto.escopo_somente_nutricao_portal())
+        self.assertTrue(aberto.tem_sistema('chamados'))
+        self.assertTrue(aberto.tem_sistema('nutricao'))
 
 
 if __name__ == '__main__':

@@ -101,6 +101,7 @@ from permissions_sistemas import (
     aplicar_permissoes_formulario,
     conceder_acesso_total,
     permissoes_efetivas,
+    restringir_a_nutricao_portal,
 )
 from chamados_indicadores import calcular_indicadores
 from sqlalchemy.orm import joinedload, selectinload
@@ -1985,6 +1986,7 @@ def _acesso_payload(usuario):
         'cliente_id': getattr(usuario, 'cliente_id', None),
         'cliente_todos': cliente_todos,
         'cliente_nome': cliente_nome,
+        'somente_nutricao_portal': bool(getattr(usuario, 'somente_nutricao_portal', False)),
         'sistemas': {chave: usuario.tem_sistema(chave) for chave in SISTEMAS},
         'permissoes': {sistema: permissoes_efetivas(usuario, sistema) for sistema in SISTEMAS},
     }
@@ -2353,12 +2355,17 @@ def _salvar_acesso_geral(usuario, form, novo=False):
     if not usuario.is_master:
         usuario.ativo = form.get('ativo') == 'on'
         usuario.tipo = form.get('tipo', 'operador')
+        usuario.somente_nutricao_portal = form.get('somente_nutricao_portal') == 'on'
+    else:
+        usuario.somente_nutricao_portal = False
     db.session.add(usuario)
     db.session.flush()
     if usuario.is_master:
         conceder_acesso_total(usuario)
     else:
         aplicar_permissoes_formulario(usuario, form)
+        if usuario.escopo_somente_nutricao_portal():
+            restringir_a_nutricao_portal(usuario)
     _vincular_tecnicos_ao_usuario(usuario)
     db.session.commit()
 

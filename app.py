@@ -307,6 +307,12 @@ def ensure_usuarios_schema():
             ))
             db.session.commit()
             cols.add('cliente_todos')
+        if 'somente_nutricao_portal' not in cols:
+            db.session.execute(text(
+                'ALTER TABLE usuarios ADD COLUMN somente_nutricao_portal TINYINT(1) NOT NULL DEFAULT 0'
+            ))
+            db.session.commit()
+            cols.add('somente_nutricao_portal')
         try:
             db.session.execute(text('ALTER TABLE usuarios MODIFY COLUMN setor VARCHAR(80) NULL'))
             db.session.commit()

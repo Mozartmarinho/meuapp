@@ -243,6 +243,16 @@ def aplicar_permissoes_formulario(usuario, form):
             _gravar_menu(usuario, sistema, menu_key, permitido)
 
 
+def restringir_a_nutricao_portal(usuario):
+    """Tira chamados, pesagem, logística e controle de acesso deste cadastro."""
+    for sistema, meta in SISTEMAS.items():
+        if sistema in ('nutricao', 'portal'):
+            continue
+        setattr(usuario, meta['campo'], False)
+        for menu_key in chaves_menu(meta):
+            _gravar_menu(usuario, sistema, menu_key, False)
+
+
 def conceder_acesso_total(usuario):
     usuario.perm_chamados = True
     usuario.perm_nutricao = True

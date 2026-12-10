@@ -128,6 +128,15 @@
                         <button type="button" class="btn-setor-plus" data-setor-tipo="nutricao" title="Adicionar função ou setor" aria-label="Adicionar setor de nutrição">+</button>
                     </div>
                 </div>
+                <div class="form-group">
+                    <label class="check" for="acesso-somente-nutricao">
+                        <input type="checkbox" name="somente_nutricao_portal" id="acesso-somente-nutricao" value="on"
+                            {{ 'checked' if acesso and acesso.somente_nutricao_portal and not acesso.is_master else '' }}
+                            {{ 'disabled' if acesso and acesso.is_master else '' }}>
+                        Somente nutrição e portal
+                    </label>
+                    <p id="acesso-somente-hint" style="margin-top:6px;font-size:.82rem;color:var(--muted)">Com um cliente marcado, este cadastro só vê as ativações da nutrição e as opções do portal.</p>
+                </div>
                 <div class="form-group full">
                     <label for="cliente_id">Cliente</label>
                     <select id="cliente_id" name="cliente_id">
@@ -154,7 +163,7 @@
             <h2 style="margin:8px 0 12px;color:#0D2B5C;font-size:20px;font-family:Rajdhani,sans-serif">Permissão por sistema</h2>
             {% for chave, meta in sistemas.items() %}
             {% set sistema_on = acesso.tem_sistema(chave) if acesso else false %}
-            <div class="sistema">
+            <div class="sistema" data-sistema="{{ chave }}">
                 <label class="check">
                     <input type="checkbox" class="sistema-check" name="sistema_{{ chave }}" data-sistema="{{ chave }}" {{ 'checked' if sistema_on else '' }} {{ 'disabled' if acesso and acesso.is_master else '' }}>
                     {{ meta.nome }}
@@ -237,12 +246,65 @@
             var menus = document.querySelectorAll('.menu-check[data-parent="' + sistema + '"]');
             var box = document.querySelector('[data-menus="' + sistema + '"]');
             menus.forEach(function(menu) {
-                menu.disabled = !check.checked;
-                if (check.checked) menu.checked = true;
+                menu.disabled = !check.checked || check.disabled;
+                if (check.checked && !check.dataset.skipAuto) menu.checked = true;
             });
             if (box) box.style.opacity = check.checked ? '1' : '.45';
         });
     });
+    (function () {
+        var escopo = document.getElementById('acesso-somente-nutricao');
+        var cli = document.getElementById('cliente_id');
+        var hint = document.getElementById('acesso-somente-hint');
+        if (!escopo || !cli) return;
+        function ativo() {
+            return escopo.checked && !escopo.disabled && !!cli.value;
+        }
+        function hintTexto() {
+            if (!hint) return;
+            if (escopo.checked && !cli.value) {
+                hint.textContent = 'Selecione um cliente para este cadastro ver só a nutrição e as opções do portal.';
+            } else if (ativo()) {
+                hint.textContent = 'Este cadastro só vê as ativações do sistema de nutrição e as opções do portal.';
+            } else {
+                hint.textContent = 'Com um cliente marcado, este cadastro só vê as ativações da nutrição e as opções do portal.';
+            }
+        }
+        function aplicar() {
+            var restrito = ativo();
+            document.querySelectorAll('.sistema').forEach(function (bloco) {
+                var chave = bloco.getAttribute('data-sistema');
+                var check = bloco.querySelector('.sistema-check');
+                var fora = chave !== 'nutricao' && chave !== 'portal';
+                if (restrito && fora) {
+                    bloco.hidden = true;
+                    if (check && !check.disabled) {
+                        if (check.dataset.escopoAntes === undefined) check.dataset.escopoAntes = check.checked ? '1' : '0';
+                        if (check.checked) {
+                            check.checked = false;
+                            check.dispatchEvent(new Event('change'));
+                        }
+                    }
+                } else {
+                    bloco.hidden = false;
+                    if (check && check.dataset.escopoAntes !== undefined && !check.disabled) {
+                        var voltar = check.dataset.escopoAntes === '1';
+                        delete check.dataset.escopoAntes;
+                        if (voltar !== check.checked) {
+                            check.checked = voltar;
+                            check.dataset.skipAuto = '1';
+                            check.dispatchEvent(new Event('change'));
+                            delete check.dataset.skipAuto;
+                        }
+                    }
+                }
+            });
+            hintTexto();
+        }
+        escopo.addEventListener('change', aplicar);
+        cli.addEventListener('change', aplicar);
+        aplicar();
+    })();
     (function () {
         var URL_SETOR = {{ url_for('main.criar_setor_funcao') | tojson }};
         var overlay = document.getElementById('modal-setor-funcao');
