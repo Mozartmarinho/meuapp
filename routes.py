@@ -6114,7 +6114,7 @@ def agenda():
             'tipo': 'chamado',
         })
     try:
-        from equipamento_service import garantir_chamado_ocorrencia, ocorrencias_preventiva
+        from equipamento_service import chamado_preventiva_no_dia, ocorrencias_preventiva
         ano = date.today().year
         vistos = set()
         for prev in EquipamentoPreventiva.query.filter_by(ativa=True).all():
@@ -6128,19 +6128,28 @@ def agenda():
                 if chave in vistos:
                     continue
                 vistos.add(chave)
-                chamado = garantir_chamado_ocorrencia(eq, prev, dia)
-                if not chamado:
+                chamado = chamado_preventiva_no_dia(eq.id, dia)
+                if chamado and (chamado.status or '') not in STATUS_FECHADOS:
+                    eventos.append({
+                        'id': chamado.id,
+                        'numero': chamado.numero_chamado,
+                        'titulo': _titulo_chamado(chamado),
+                        'data': dia.strftime('%Y-%m-%d'),
+                        'hora': '',
+                        'url': url_for('main.ver_chamado', id=chamado.id),
+                        'tipo': 'chamado',
+                    })
                     continue
+                nome = eq.nome_equipamento or 'Equipamento'
                 eventos.append({
-                    'id': chamado.id,
-                    'numero': chamado.numero_chamado,
-                    'titulo': _titulo_chamado(chamado),
+                    'id': 'prev-%s-%s' % (eq.id, dia.isoformat()),
+                    'numero': 'Prev',
+                    'titulo': 'Preventiva %s' % nome,
                     'data': dia.strftime('%Y-%m-%d'),
                     'hora': '',
-                    'url': url_for('main.ver_chamado', id=chamado.id),
-                    'tipo': 'chamado',
+                    'url': url_for('main.editar_equipamento', id=eq.id),
+                    'tipo': 'preventiva',
                 })
-        db.session.commit()
     except Exception:
         db.session.rollback()
     return render_template(

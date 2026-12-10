@@ -198,13 +198,65 @@ def chamado_preventiva_no_dia(eq_id, dia):
     )
 
 
-def garantir_chamado_ocorrencia(eq, prev, dia, hoje=None):
-    """Garante um ticket com número de OS para a ocorrência da preventiva.
+def _dia_marcado_preventiva(chamado):
+    m = re.search(r'Dia preventiva: (\d{4}-\d{2}-\d{2})', chamado.descricao or '')
+    if not m:
+        return None
+    try:
+        return date.fromisoformat(m.group(1))
+    except ValueError:
+        return None
 
-    Dia futuro fica Reagendado para não entrar no toque antes da data.
+
+def _preventiva_sem_trabalho(chamado):
+    if (chamado.observacoes or '').strip() or (chamado.atendimento_notas or '').strip():
+        return False
+    if chamado.atendimentos.count() or chamado.mensagens.count():
+        return False
+    if chamado.fotos.count() or chamado.encaminhamentos.count():
+        return False
+    return True
+
+
+def recolher_preventivas_antecipadas(hoje=None):
+    """Tira da fila a OS automática cuja data da preventiva ainda não chegou.
+
+    A OS aberta no dia cadastrado (ou num atraso já vencido) permanece.
     """
     hoje = hoje or date.today()
-    if not eq or not prev or not dia:
+    abertos = (
+        Chamado.query.filter(
+            Chamado.descricao.like('Preventiva:%'),
+            Chamado.status.in_(('Pendente', STATUS_REAGENDADO)),
+        )
+        .all()
+    )
+    remover = []
+    for chamado in abertos:
+        dia = _dia_marcado_preventiva(chamado)
+        if dia is not None and dia <= hoje:
+            continue
+        if not _preventiva_sem_trabalho(chamado):
+            continue
+        remover.append(chamado)
+    if not remover:
+        return 0
+    ids = [c.id for c in remover]
+    EquipamentoPreventiva.query.filter(
+        EquipamentoPreventiva.ultimo_chamado_id.in_(ids)
+    ).update({EquipamentoPreventiva.ultimo_chamado_id: None}, synchronize_session=False)
+    for chamado in remover:
+        db.session.delete(chamado)
+    db.session.flush()
+    return len(remover)
+
+
+def garantir_chamado_ocorrencia(eq, prev, dia, hoje=None):
+    """Abre a OS só no dia cadastrado em próxima preventiva, quando essa data chega."""
+    hoje = hoje or date.today()
+    if not eq or not prev or not prev.ativa or not dia or not prev.proxima_data:
+        return None
+    if dia != prev.proxima_data or dia > hoje:
         return None
     existente = chamado_preventiva_no_dia(eq.id, dia)
     if existente and (existente.status or '') not in STATUS_FECHADOS:
@@ -215,7 +267,6 @@ def garantir_chamado_ocorrencia(eq, prev, dia, hoje=None):
         return None
     codigo = eq.patrimonio or '—'
     nome = eq.nome_equipamento or 'equipamento'
-    futuro = dia > hoje
     desc = (
         f'Preventiva: manutenção preventiva do equipamento {nome} '
         f'(patrimônio {codigo}). Período: {dia.strftime("%d/%m/%Y")}. '
@@ -227,7 +278,7 @@ def garantir_chamado_ocorrencia(eq, prev, dia, hoje=None):
         cliente_id=eq.cliente_id,
         tipo_servico='Manutenção preventiva',
         descricao=desc,
-        status=STATUS_REAGENDADO if futuro else 'Pendente',
+        status='Pendente',
         prioridade='Normal',
         tecnico_id=tecnico.id,
         mesa_id=mesa.id if mesa else None,
@@ -236,15 +287,13 @@ def garantir_chamado_ocorrencia(eq, prev, dia, hoje=None):
         patrimonio=eq.patrimonio,
         equipamento=eq.nome_equipamento,
         prazo_execucao_horas=eq.prazo_execucao_horas,
-        data_reagendamento=dia if futuro else None,
         data_criacao=now_brasilia(),
     )
     db.session.add(chamado)
     db.session.flush()
-    if not futuro:
-        aplicar_automacoes(chamado, 'criar', tecnico)
-        prev.ultimo_chamado_id = chamado.id
-        prev.ultimo_em = now_brasilia()
+    aplicar_automacoes(chamado, 'criar', tecnico)
+    prev.ultimo_chamado_id = chamado.id
+    prev.ultimo_em = now_brasilia()
     return chamado
 
 
@@ -291,6 +340,7 @@ def corrigir_mesas_preventivas_abertas():
 
 def processar_preventivas(hoje=None):
     hoje = hoje or date.today()
+    recolher_preventivas_antecipadas(hoje)
     corrigir_mesas_preventivas_abertas()
     criados = 0
     itens = (

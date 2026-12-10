@@ -29,6 +29,7 @@ from equipamento_service import (  # noqa: E402
     garantir_chamado_ocorrencia,
     ocorrencias_preventiva,
     processar_preventivas,
+    recolher_preventivas_antecipadas,
     salvar_preventiva,
     salvar_termo,
     assinar_termo,
@@ -140,27 +141,65 @@ class EquipamentoPreventivaTermoTest(unittest.TestCase):
         }, self.user)
         self.assertEqual(chamado_nutri.mesa_id, nutri.id)
 
-    def test_ocorrencia_vira_ticket_com_numero_os(self):
-        prev, _chamado = salvar_preventiva(self.eq, {
+    def test_so_abre_na_data_cadastrada_da_proxima_preventiva(self):
+        futuro = date.today() + timedelta(days=40)
+        prev, chamado = salvar_preventiva(self.eq, {
+            'ativa': True,
+            'frequencia': 'mensal',
+            'proxima_data': futuro.isoformat(),
+        }, self.user)
+        self.assertIsNone(chamado)
+        self.assertEqual(prev.proxima_data, futuro)
+        self.assertIsNone(garantir_chamado_ocorrencia(self.eq, prev, futuro))
+        self.assertIsNone(garantir_chamado_ocorrencia(
+            self.eq, prev, ocorrencias_preventiva(prev, ano=futuro.year)[0]
+        ))
+        antes = Chamado.query.count()
+        resp = self.client.get('/agenda')
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertEqual(Chamado.query.count(), antes)
+        self.assertIn(futuro.isoformat(), html)
+        self.assertNotIn('"numero": "%s"' % self.eq.patrimonio, html)
+
+        prev.proxima_data = date.today()
+        db.session.commit()
+        ticket = garantir_chamado_ocorrencia(self.eq, prev, date.today())
+        db.session.commit()
+        self.assertIsNotNone(ticket)
+        self.assertEqual(ticket.status, 'Pendente')
+        self.assertTrue((ticket.numero_chamado or '').startswith('OS'))
+        de_novo = garantir_chamado_ocorrencia(self.eq, prev, date.today())
+        self.assertEqual(de_novo.id, ticket.id)
+        self.client.get('/agenda')
+        self.assertEqual(
+            Chamado.query.filter(Chamado.descricao.like('Preventiva:%')).count(),
+            1,
+        )
+
+    def test_recolher_nao_apaga_os_do_dia_e_apaga_data_futura(self):
+        _prev, chamado = salvar_preventiva(self.eq, {
             'ativa': True,
             'frequencia': 'mensal',
             'proxima_data': date.today().isoformat(),
         }, self.user)
-        futuro = date.today() + timedelta(days=40)
-        prev.proxima_data = futuro
+        futuro = date.today() + timedelta(days=20)
+        adiantado = Chamado(
+            numero_chamado='OS999001',
+            cliente_id=self.cli.id,
+            tipo_servico='Manutenção preventiva',
+            descricao='Preventiva: teste. Dia preventiva: %s.' % futuro.isoformat(),
+            status='Reagendado',
+            prioridade='Normal',
+            tecnico_id=self.user.id,
+            equipamento_id=self.eq.id,
+            data_reagendamento=futuro,
+        )
+        db.session.add(adiantado)
         db.session.commit()
-        dia = ocorrencias_preventiva(prev, ano=futuro.year)[0]
-        ticket = garantir_chamado_ocorrencia(self.eq, prev, dia)
-        db.session.commit()
-        self.assertIsNotNone(ticket)
-        self.assertEqual(ticket.tipo_servico, 'Manutenção preventiva')
-        self.assertTrue((ticket.numero_chamado or '').startswith('OS'))
-        self.assertNotEqual(ticket.numero_chamado, self.eq.patrimonio)
-        de_novo = garantir_chamado_ocorrencia(self.eq, prev, dia)
-        self.assertEqual(de_novo.id, ticket.id)
-        html = self.client.get('/agenda').get_data(as_text=True)
-        self.assertIn(ticket.numero_chamado, html)
-        self.assertNotIn(f'"numero": "{self.eq.patrimonio}"', html)
+        self.assertEqual(recolher_preventivas_antecipadas(), 1)
+        self.assertIsNotNone(Chamado.query.get(chamado.id))
+        self.assertIsNone(Chamado.query.get(adiantado.id))
 
     def test_processar_nao_duplica_ticket_aberto(self):
         salvar_preventiva(self.eq, {
