@@ -110,7 +110,6 @@
   <button type="button" data-acao="editar_acompanhante">Editar acom<u>p</u>anhante</button>
   <button type="button" data-acao="nova_dieta"><u>N</u>ova dieta</button>
   <button type="button" data-acao="substituicao_dieta">Criar substituição de dieta</button>
-  <button type="button" data-acao="visualizar_cardapio"><u>V</u>isualizar cardápio</button>
   <button type="button" data-acao="observacao"><u>O</u>bservação</button>
   <button type="button" data-acao="encerrar_dieta">Excluir/encerrar dieta</button>
   <hr>
@@ -120,13 +119,11 @@
   <hr>
   <button type="button" data-acao="transferir"><u>T</u>ransferir de leito</button>
   <hr>
-  <button type="button" data-acao="salvar_arquivo"><u>S</u>alvar mapa para arquivo</button>
-  <hr>
-  <button type="button" data-acao="importar_extras">Importar <u>E</u>xtras</button>
-  <button type="button" data-acao="importar_suplementos">Importar <u>S</u>uplementos</button>
-  <button type="button" data-acao="importar_enteral">Importar <u>E</u>nteral</button>
-  <button type="button" data-acao="importar_formula">Importar <u>F</u>órmulas Infantis</button>
-  <button type="button" data-acao="importar_lve">Importar <u>L</u>VE</button>
+  <button type="button" class="ctx-lancamento" data-acao="importar_extras">Adicionar <u>e</u>xtras</button>
+  <button type="button" class="ctx-lancamento" data-acao="importar_suplementos">Adicionar <u>S</u>uplementos</button>
+  <button type="button" class="ctx-lancamento" data-acao="importar_enteral">Adicionar <u>E</u>nteral</button>
+  <button type="button" class="ctx-lancamento" data-acao="importar_formula">Adicionar <u>F</u>órmula Infantil</button>
+  <button type="button" class="ctx-lancamento" data-acao="importar_lve">Adicionar <u>L</u>VE</button>
 </nav>
 
 <div id="avisoAltaOverlay" class="aviso-alta-overlay" hidden>
@@ -798,6 +795,11 @@
   font-family: inherit;
 }
 .mapa-ctx button:hover { background: #2563eb; color: #fff; }
+.mapa-ctx button.ctx-lancamento {
+  color: #dc2626;
+  font-weight: 700;
+}
+.mapa-ctx button.ctx-lancamento:hover { color: #fff; }
 
 .aviso-alta-overlay {
   position: fixed;
