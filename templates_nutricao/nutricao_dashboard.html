@@ -4026,15 +4026,6 @@ function editarLinhaMapa(id){
         </select>
       </div>
     </div>
-    <div class="form-row">
-      <div class="form-group"><label class="form-label">Extras</label><input class="form-control" id="edit-extras" value="${esc(l.extras || '')}"></div>
-      <div class="form-group"><label class="form-label">Suplementos</label><input class="form-control" id="edit-suplementos" value="${esc(l.suplementos || '')}"></div>
-    </div>
-    <div class="form-row">
-      <div class="form-group"><label class="form-label">Enteral</label><input class="form-control" id="edit-enteral" value="${esc(l.enteral || '')}"></div>
-      <div class="form-group"><label class="form-label">Fórm. Infantil</label><input class="form-control" id="edit-formula_infantil" value="${esc(l.formula_infantil || '')}"></div>
-      <div class="form-group"><label class="form-label">LVE</label><input class="form-control" id="edit-lve" value="${esc(l.lve || '')}"></div>
-    </div>
   `;
   abrirModal('Editar paciente no mapa', html, 'Salvar', salvarEdicaoLinhaMapa);
   setTimeout(async () => {
@@ -4107,11 +4098,6 @@ async function salvarEdicaoLinhaMapa(){
     dieta: document.getElementById('edit-dieta')?.value || '',
     observacoes: document.getElementById('edit-observacoes')?.value || '',
     obs_etiqueta: document.getElementById('edit-obs_etiqueta')?.value || '',
-    extras: document.getElementById('edit-extras')?.value || '',
-    suplementos: document.getElementById('edit-suplementos')?.value || '',
-    enteral: document.getElementById('edit-enteral')?.value || '',
-    formula_infantil: document.getElementById('edit-formula_infantil')?.value || '',
-    lve: document.getElementById('edit-lve')?.value || '',
     clinica: document.getElementById('edit-clinica')?.value || '',
     enfermaria: document.getElementById('edit-enfermaria')?.value || '',
     leito: document.getElementById('edit-leito')?.value || '',

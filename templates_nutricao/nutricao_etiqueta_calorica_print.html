@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Etiqueta — {{ ctx.nome }}</title>
+  <style>
+    @page { margin: 4mm; size: 100mm 50mm; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #000; margin: 0; }
+    .acoes { margin-bottom: 8px; }
+    .eti {
+      width: 92mm;
+      height: 42mm;
+      box-sizing: border-box;
+      padding: 2.5mm 3mm;
+      overflow: hidden;
+    }
+    .nome { font-size: 13px; font-weight: 700; line-height: 1.15; }
+    .linha { font-size: 10px; line-height: 1.25; margin-top: 1px; }
+    .kcal { font-size: 16px; font-weight: 700; margin-top: 2mm; }
+    @media print { .acoes { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="acoes"><button onclick="window.print()">Imprimir</button></div>
+  <div class="eti">
+    <div class="nome">{{ ctx.nome }}</div>
+    <div class="linha">Leito {{ ctx.leito or '—' }} · {{ ctx.clinica or '—' }}{% if ctx.enfermaria %} / {{ ctx.enfermaria }}{% endif %}</div>
+    <div class="linha">Pront. {{ ctx.prontuario or '—' }} · {{ data_ref.strftime('%d/%m/%Y') }}</div>
+    <div class="linha">Dieta: {{ ctx.dieta or '—' }}</div>
+    <div class="kcal">Valor calórico: {% if vet is not none %}{{ ('%.1f'|format(vet|float))|replace('.', ',') }} kcal{% else %}—{% endif %}</div>
+  </div>
+</body>
+</html>

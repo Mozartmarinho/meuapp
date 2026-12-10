@@ -93,8 +93,9 @@
 <h2>Prescrição</h2>
 <table>
   <tr><th>Item</th><th>Valor</th><th>Observação</th></tr>
-  <tr><td>Dieta do mapa</td><td>{{ ctx.dieta or '—' }}</td><td class="formula">{% if aval.macros %}Tabela nutricional: {{ aval.macros.fonte }}{% elif ctx.dieta %}Dieta sem cadastro na tabela nutricional{% endif %}</td></tr>
+  <tr><td>Dieta do mapa</td><td>{{ ctx.dieta or '—' }}</td><td class="formula">{% if aval.macros and aval.macros.calculado %}Tabela nutricional: {{ aval.macros.fonte }}{% elif aval.macros and aval.macros.porcoes %}Porções do cardápio sem cadastro nutricional{% elif ctx.dieta %}Dieta sem cadastro na tabela nutricional{% endif %}</td></tr>
   <tr><td>Volume</td><td class="n">{{ n(aval.volume_pct, 0, '%') }}</td><td></td></tr>
+  <tr><td>Valor calórico (VET)</td><td class="n">{{ n(cp.macro_vet.valor if cp.macro_vet else none, 1, ' kcal') }}</td><td class="formula">{% if cp.macro_vet and cp.macro_vet.origem == 'manual' %}Editado nesta avaliação{% elif aval.macros and aval.macros.calculado %}{{ aval.macros.fonte }} × volume{% endif %}</td></tr>
   <tr><td>Proteína prescrita</td><td class="n">{{ n(c.ptn_g_kg, 2, ' g/kg') }} = {{ n(c.ptn_g_dia, 1, ' g/dia') }}</td><td class="formula">g/kg × peso calculado. Faixa: {{ n(parametros.proteina_g_kg.min) }} a {{ n(parametros.proteina_g_kg.max) }} g/kg</td></tr>
   {% if cp.adequacao_vet and cp.adequacao_vet.valor is not none %}
   <tr><td>Adequação do VET</td><td class="n">{{ n(cp.adequacao_vet.valor, 1, '%') }}</td><td class="formula">VET da dieta ÷ GET; adequado de {{ n(parametros.adequacao.min, 0) }} a {{ n(parametros.adequacao.max, 0) }}%</td></tr>

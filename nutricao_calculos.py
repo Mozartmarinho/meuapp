@@ -367,7 +367,10 @@ def marcado(valor):
 
 # Campos que o usuário pode sobrescrever. Enquanto estiverem em `manuais`, o
 # valor digitado vale e o automático só aparece como sugestão para restaurar.
-CAMPOS_EDITAVEIS = ('peso_calculado', 'fator_atividade', 'fator_injuria', 'fator_termico', 'ptn_g_kg')
+CAMPOS_EDITAVEIS = (
+    'peso_calculado', 'fator_atividade', 'fator_injuria', 'fator_termico', 'ptn_g_kg',
+    'macro_vet', 'macro_hc', 'macro_lip', 'macro_ptn',
+)
 CAMPOS_RESULTADO = (
     'imc', 'peso_teorico', 'peso_calculado', 'perda_peso', 'fator_termico', 'fator_atividade',
     'fator_injuria', 'geb', 'get', 'get_kg', 'ptn_g_kg', 'ptn_g_dia', 'gordura', 'cmb',
@@ -578,10 +581,11 @@ def calcular_necessidades(entrada, cfg=None):
     campos['cmb'] = _campo(arred(cmb(e.get('circ_braco'), e.get('prega_triceps'), cfg['cmb_fator']), 1),
                            f"braço (cm) − {fmt(cfg['cmb_fator'], 3)} × tríceps (mm)")
 
-    # 13. Dieta do mapa
+    # 13. Dieta do mapa. O digitado vale até "Restaurar automático".
     macros = e.get('macros') or {}
     for chave in ('vet', 'hc', 'lip', 'ptn'):
-        campos['macro_' + chave] = _campo(arred(macros.get(chave), 1), 'Cadastro × volume ÷ 100')
+        _editavel(campos, 'macro_' + chave, e, manuais, macros.get(chave),
+                  'Porções da dieta × tabela nutricional × volume ÷ 100', casas=1)
     adeq_vet = adequacao(campos['macro_vet']['valor'], valor_get, cfg)
     adeq_ptn = adequacao(campos['macro_ptn']['valor'], ptn_dia, cfg)
     campos['adequacao_vet'] = _campo(adeq_vet['pct'] if adeq_vet else None, 'VET ÷ GET × 100')
@@ -613,8 +617,10 @@ def avaliar(dados, cfg=None, macros=None):
     v = {nome: c['valor'] for nome, c in r['campos'].items()}
     sexo = (d.get('sexo') or '').strip().upper()[:1]
     peso_calc = v['peso_calculado']
-    vet = num(macros.get('vet'))
-    dist = distribuicao_macros(macros.get('hc'), macros.get('ptn'), macros.get('lip'), vet, cfg) if macros else None
+    vet, hc, lip, ptn_macro = (v.get('macro_vet'), v.get('macro_hc'), v.get('macro_lip'), v.get('macro_ptn'))
+    dist = distribuicao_macros(hc, ptn_macro, lip, vet, cfg) if any(
+        x is not None for x in (vet, hc, lip, ptn_macro)
+    ) else None
 
     alertas = []
     for alerta in (
@@ -631,7 +637,7 @@ def avaliar(dados, cfg=None, macros=None):
     abdomen = classificar_abdomen(d.get('circ_abdomen'), sexo, cfg)
     if abdomen and abdomen['nivel'] != 'ok':
         alertas.append(_alerta(abdomen['nivel'], 'Abdômen: ' + abdomen['texto'].lower() + '.'))
-    ptn_dieta = num(macros.get('ptn'))
+    ptn_dieta = ptn_macro
 
     return dict(v, **{
         'imc_classificacao': class_imc,

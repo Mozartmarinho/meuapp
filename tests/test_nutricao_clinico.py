@@ -237,6 +237,19 @@ class NutricaoClinicoTest(unittest.TestCase):
         html = pagina.get_data(as_text=True)
         self.assertIn('id="temperatura"', html)
         self.assertIn('Parâmetros dos cálculos', html)
+        self.assertIn('Etiqueta do valor calórico', html)
+        self.assertIn('id="valorCalorico"', html)
+        self.assertNotIn('id="macro_vet" readonly', html)
+        eti = client.get(
+            f'/nutricao/analise-nutricional/etiqueta-calorica?data={hoje}&mapa_id={linha.id}&vet=1500,5'
+        )
+        self.assertEqual(eti.status_code, 200)
+        etiqueta = eti.get_data(as_text=True)
+        self.assertIn('Duda', etiqueta)
+        self.assertIn('1500,5 kcal', etiqueta)
+        self.assertIn('DIETA SEM CADASTRO', etiqueta)
+        self.assertNotIn('%VD', etiqueta)
+        self.assertNotIn('Carboidratos', etiqueta)
         r = client.post(f'/nutricao/api/analise-nutricional/calcular?mapa_id={linha.id}&data={hoje}', json={
             'peso_atual': '', 'estatura_cm': '', 'temperatura': '38',
         })
@@ -255,6 +268,25 @@ class NutricaoClinicoTest(unittest.TestCase):
         self.assertTrue(cfg.get_json()['ok'])
         self.assertEqual(cfg.get_json()['parametros']['proteina_g_kg']['max'], 1.8)
         client.put('/nutricao/api/config-analise', json={})
+
+    def test_valor_calorico_editado_fica_salvo(self):
+        from nutricao_clinico import avaliacao_dict
+        pac = NutPaciente(nome='Lia', sexo='F', ativo=True)
+        db.session.add(pac)
+        db.session.commit()
+        ctx = {'paciente_id': pac.id, 'mapa_id': None, 'dieta': '', 'sexo': 'F', 'idade': 40}
+        row = salvar_avaliacao({
+            'peso_atual': 60, 'estatura_cm': 160, 'sexo': 'F', 'idade': 40,
+            'macro_vet': '1500,5', 'macro_hc': '180', 'macro_lip': '', 'macro_ptn': '',
+            'manuais': ['macro_vet', 'macro_hc'],
+        }, date.today(), ctx)
+        dados = avaliacao_dict(row, ctx)
+        self.assertEqual(dados['calculo']['macro_vet'], 1500.5)
+        self.assertEqual(dados['calculo']['campos']['macro_vet']['origem'], 'manual')
+        self.assertEqual(dados['calculo']['macro_hc'], 180)
+        self.assertIn('macro_vet', dados['manuais'])
+        self.assertNotIn('macro_lip', dados['manuais'])
+        self.assertEqual(dados['calculo']['vet_get']['kcal'], 1500.5 - dados['calculo']['get'])
 
     def test_evolucao_ligada_ao_paciente(self):
         ctx = {'paciente_id': None, 'mapa_id': None, 'dieta': 'ENTERAL', 'clinica': 'CTI', 'leito': '04'}
@@ -342,7 +374,48 @@ class NutricaoClinicoTest(unittest.TestCase):
         direto = macros_da_dieta('SOPA TESTE', 100, date(2026, 12, 6))
         self.assertEqual(direto['vet'], 80)
         self.assertEqual(direto['fonte'], 'SOPA TESTE')
+        self.assertTrue(direto['calculado'])
         self.assertIsNone(macros_da_dieta('DIETA SEM CARDAPIO', 100, date(2026, 12, 6)))
+
+        card_nome = NutCardapio(
+            tipo='pequenas', dieta='DIETA QTD NO NOME', dieta_id=None,
+            dia_mes=6, hr_desjejum=True, ativo=True,
+        )
+        dieta_qtd = NutDieta(nome='DIETA QTD NO NOME', categoria='basica', ativo=True)
+        db.session.add(dieta_qtd)
+        db.session.flush()
+        card_nome.dieta_id = dieta_qtd.id
+        db.session.add(NutAlimento(
+            tabela_id=tabela.id, nome='SUCO TESTE', ativo=True,
+            cal_total=40, qtd_carboidratos=10, qtd_gordura=0, qtd_proteina=0,
+        ))
+        card_nome.set_itens({'bebida': 'SUCO TESTE 200 ML'})
+        sem_tab = NutDieta(nome='DIETA PORCAO SOLTA', categoria='basica', ativo=True)
+        db.session.add(sem_tab)
+        db.session.flush()
+        card_solta = NutCardapio(
+            tipo='pequenas', dieta=sem_tab.nome, dieta_id=sem_tab.id,
+            dia_mes=6, hr_colacao=True, ativo=True,
+        )
+        card_solta.set_itens({
+            'prato1': 'COMIDA SEM TABELA',
+            'gramaturas': {'prato1': {'qtd': 80, 'un': 'g'}},
+        })
+        db.session.add(card_nome)
+        db.session.add(card_solta)
+        db.session.commit()
+        invalidar_cache_cardapios()
+
+        pelo_nome = macros_da_dieta('DIETA QTD NO NOME', 100, date(2026, 12, 6))
+        self.assertEqual(pelo_nome['vet'], 80)
+        self.assertEqual(pelo_nome['porcoes'][0]['qtd'], 200)
+        self.assertEqual(pelo_nome['porcoes'][0]['un'], 'ml')
+        solta = macros_da_dieta('DIETA PORCAO SOLTA', 100, date(2026, 12, 6))
+        self.assertFalse(solta['calculado'])
+        self.assertIsNone(solta['vet'])
+        self.assertEqual(solta['porcoes'][0]['nome'], 'COMIDA SEM TABELA')
+        self.assertEqual(solta['porcoes'][0]['qtd'], 80)
+        self.assertFalse(solta['porcoes'][0]['cadastrado'])
 
     def test_rotulo_segue_vd_de_2000_kcal(self):
         from nutricao_clinico import montar_tabela_rotulo

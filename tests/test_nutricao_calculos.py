@@ -327,6 +327,17 @@ class CalcularNecessidadesTest(unittest.TestCase):
         sem_dieta = campos(MULHER_89)
         self.assertIsNone(sem_dieta['adequacao_vet']['valor'])
 
+    def test_vet_digitado_substitui_o_da_dieta(self):
+        macros = {'vet': 1200, 'hc': 150, 'lip': 40, 'ptn': 50}
+        r = campos(dict(MULHER_89, macros=macros, macro_vet='900', manuais=['macro_vet']))
+        self.assertEqual(r['macro_vet']['valor'], 900)
+        self.assertEqual(r['macro_vet']['origem'], 'manual')
+        self.assertEqual(r['macro_hc']['valor'], 150)
+        self.assertEqual(r['macro_hc']['origem'], 'auto')
+        av = c.avaliar(dict(MULHER_89, macro_vet=900, manuais=['macro_vet']), macros=macros)
+        self.assertEqual(av['vet_get']['kcal'], -323)
+        self.assertEqual(av['macros']['vet'], 900)
+
 
 if __name__ == '__main__':
     unittest.main()

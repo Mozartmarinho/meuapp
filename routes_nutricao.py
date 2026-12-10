@@ -5479,6 +5479,34 @@ def api_analise_calcular():
     })
 
 
+@nutricao.route('/nutricao/analise-nutricional/etiqueta-calorica')
+def analise_etiqueta_calorica():
+    """Etiqueta com os dados do paciente e somente o valor calórico."""
+    seed_nutricao()
+    data_ref, ctx = _ctx_clinico()
+    if not ctx:
+        abort(404)
+    bruto = (request.args.get('vet') or '').strip().replace(',', '.').replace('—', '')
+    vet = None
+    if bruto:
+        try:
+            vet = round(float(bruto), 1)
+        except ValueError:
+            vet = None
+    if vet is None:
+        parametros = parametros_analise()
+        row = buscar_avaliacao(ctx.get('paciente_id'), ctx.get('mapa_id'), data_ref)
+        aval = avaliacao_dict(row, ctx, parametros) if row else None
+        if aval:
+            vet = (aval.get('calculo') or {}).get('macro_vet')
+    return render_template(
+        'nutricao_etiqueta_calorica_print.html',
+        ctx=ctx,
+        data_ref=data_ref,
+        vet=vet,
+    )
+
+
 @nutricao.route('/nutricao/analise-nutricional/relatorio')
 def analise_nutricional_relatorio():
     """Relatório da avaliação para imprimir e assinar."""

@@ -94,14 +94,22 @@
     </div>
 
     <h2 class="clin-sec">Dieta do mapa</h2>
+    {% macro valor_manual(campo) -%}
+    {%- if aval and campo in (aval.manuais or []) and aval.calculo and aval.calculo.campos.get(campo) and aval.calculo.campos[campo].valor is not none -%}{{ aval.calculo.campos[campo].valor }}{%- endif -%}
+    {%- endmacro %}
     <div class="clin-grid">
       <div class="form-group"><label class="form-label">Volume (%)</label><input class="form-control" id="volume_pct" value="{{ aval.volume_pct if aval and aval.volume_pct is not none else 100 }}"></div>
-      <div class="form-group"><label class="form-label">VET</label><input class="form-control" id="macro_vet" readonly><small class="clin-class" id="adequacao_vet"></small></div>
-      <div class="form-group"><label class="form-label">HC</label><input class="form-control" id="macro_hc" readonly></div>
-      <div class="form-group"><label class="form-label">Lip</label><input class="form-control" id="macro_lip" readonly></div>
-      <div class="form-group"><label class="form-label">Ptn</label><input class="form-control" id="macro_ptn" readonly><small class="clin-class" id="adequacao_ptn"></small></div>
+      <div class="form-group"><label class="form-label">VET (kcal)</label><input class="form-control" id="macro_vet" inputmode="decimal" value="{{ valor_manual('macro_vet') }}"><small class="clin-class" id="adequacao_vet"></small></div>
+      <div class="form-group"><label class="form-label">HC (g)</label><input class="form-control" id="macro_hc" inputmode="decimal" value="{{ valor_manual('macro_hc') }}"></div>
+      <div class="form-group"><label class="form-label">Lip (g)</label><input class="form-control" id="macro_lip" inputmode="decimal" value="{{ valor_manual('macro_lip') }}"></div>
+      <div class="form-group"><label class="form-label">Ptn (g)</label><input class="form-control" id="macro_ptn" inputmode="decimal" value="{{ valor_manual('macro_ptn') }}"><small class="clin-class" id="adequacao_ptn"></small></div>
     </div>
-    <p class="clin-nota" id="macroFonte">VET, HC, Lip e Ptn saem dos itens do cardápio desta dieta, pela gramatura em g ou ml. A tabela nutricional vale por 100 g ou 100 ml.</p>
+    <p class="clin-kcal" id="valorCalorico"></p>
+    <p class="clin-nota" id="macroFonte">VET, HC, Lip e Ptn saem da quantidade de cada porção do cardápio desta dieta. A tabela nutricional vale por 100 g ou 100 ml. O valor digitado fica salvo nesta avaliação.</p>
+    <table class="clin-macros" id="porcaoTabela" hidden>
+      <thead><tr><th>Refeição</th><th>Porção</th><th>Quantidade</th><th>kcal</th></tr></thead>
+      <tbody id="porcaoCorpo"></tbody>
+    </table>
     <table class="clin-macros" id="macroTabela" hidden>
       <thead><tr><th>Macronutriente</th><th>g</th><th>kcal</th><th>% do VET</th></tr></thead>
       <tbody id="macroCorpo"></tbody>
@@ -158,6 +166,7 @@
     <div class="clin-acoes">
       <button class="btn btn-primary" type="submit">Salvar</button>
       <button class="btn btn-secondary" type="button" onclick="window.print()">Imprimir</button>
+      <button class="btn btn-secondary" type="button" id="btnEtiquetaCalorica">Etiqueta do valor calórico</button>
       <a class="btn btn-secondary" target="_blank" href="{{ url_for('nutricao.analise_nutricional_relatorio', mapa_id=ctx.mapa_id, data=data_padrao) }}" title="Salve antes para o relatório sair com os dados novos">Relatório da avaliação</a>
       <a class="btn btn-ghost" href="{{ url_for('nutricao.evolucao_paciente', mapa_id=ctx.mapa_id, data=data_padrao) }}">Evolução deste paciente</a>
     </div>
@@ -256,7 +265,8 @@
 .clin-alerta { padding:0.45rem 0.7rem; border-radius:6px; border-left:4px solid #94a3b8; background:#f1f5f9; font-size:0.88rem; }
 .clin-alerta.nivel-alerta { border-left-color:#dc2626; background:#fef2f2; }
 .clin-alerta.nivel-atencao { border-left-color:#d97706; background:#fffbeb; }
-.clin-macros { width:100%; max-width:560px; border-collapse:collapse; margin-top:0.6rem; font-size:0.88rem; }
+.clin-kcal { margin:0.45rem 0 0.15rem; font-size:1.05rem; font-weight:700; color:#0f172a; }
+.clin-macros { width:100%; max-width:640px; border-collapse:collapse; margin-top:0.6rem; font-size:0.88rem; }
 .clin-macros th, .clin-macros td { border-bottom:1px solid #e2e8f0; padding:0.3rem 0.5rem; text-align:right; }
 .clin-macros th:first-child { text-align:left; }
 .clin-cozinha { display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center; margin-top:1.2rem; padding-top:0.9rem; border-top:1px solid #e2e8f0; }
@@ -291,12 +301,12 @@ input.campo-invalido { border-color:#dc2626; box-shadow:inset 3px 0 0 #dc2626; }
 const MAPA_ID = {{ ctx.mapa_id or 'null' }};
 const PACIENTE_ID = {{ ctx.paciente_id or 'null' }};
 const DATA = {{ data_padrao|tojson }};
-const CAMPOS = ['peso_atual','estatura_cm','peso_habitual','peso_calculado','periodo_perda_meses','temperatura','fator_atividade','fator_injuria','fator_termico','ptn_g_kg','nrs','freq_cardiaca','freq_respiratoria','pressao_arterial','funcao_intestinal','prega_biceps','prega_triceps','prega_subescapular','prega_suprailiaca','circ_braco','circ_abdomen','circ_panturrilha','hgt','insulina','volume_pct','intercorrencias','observacoes'];
+const CAMPOS = ['peso_atual','estatura_cm','peso_habitual','peso_calculado','periodo_perda_meses','temperatura','fator_atividade','fator_injuria','fator_termico','ptn_g_kg','nrs','freq_cardiaca','freq_respiratoria','pressao_arterial','funcao_intestinal','prega_biceps','prega_triceps','prega_subescapular','prega_suprailiaca','circ_braco','circ_abdomen','circ_panturrilha','hgt','insulina','volume_pct','macro_vet','macro_hc','macro_lip','macro_ptn','intercorrencias','observacoes'];
 const MARCAS = ['edema','ascite','acamado'];
 // Calculados que o usuário pode editar: o digitado vale até "Restaurar automático".
-const EDITAVEIS = ['peso_calculado','fator_atividade','fator_injuria','fator_termico','ptn_g_kg'];
+const EDITAVEIS = ['peso_calculado','fator_atividade','fator_injuria','fator_termico','ptn_g_kg','macro_vet','macro_hc','macro_lip','macro_ptn'];
 // Calculados só de leitura.
-const CALCULADOS = ['imc','peso_teorico','perda_peso','geb','get','get_kg','ptn_g_dia','gordura','cmb','macro_vet','macro_hc','macro_lip','macro_ptn'];
+const CALCULADOS = ['imc','peso_teorico','perda_peso','geb','get','get_kg','ptn_g_dia','gordura','cmb'];
 const VALIDADOS = ['peso_atual','estatura_cm','idade'];
 const LINK_CADASTRO = {{ (url_for('nutricao.nutricional') if nut_ok('cadastro_nutricional') else '')|tojson }};
 const TRACO = '—';
@@ -383,6 +393,40 @@ function pintarAlertas(lista){
   });
   caixa.hidden = !(lista && lista.length);
 }
+function pintarValorCalorico(calc){
+  const nota = el('valorCalorico');
+  if (!nota) return;
+  const campo = calc && calc.campos && calc.campos.macro_vet;
+  const valor = campo && campo.valor;
+  if (valor == null){
+    nota.textContent = 'Valor calórico: ' + TRACO;
+    return;
+  }
+  nota.textContent = 'Valor calórico: ' + br(valor, 1) + ' kcal' + (campo.origem === 'manual' ? ' (editado)' : '');
+}
+function pintarPorcoes(macros){
+  const tab = el('porcaoTabela');
+  const corpo = el('porcaoCorpo');
+  if (!tab || !corpo) return;
+  const lista = (macros && macros.porcoes) || [];
+  corpo.textContent = '';
+  tab.hidden = !lista.length;
+  lista.forEach(p => {
+    const tr = document.createElement('tr');
+    let qtd = TRACO;
+    if (p.qtd != null){
+      const casas = Math.abs(p.qtd - Math.round(p.qtd)) < 0.05 ? 0 : 1;
+      qtd = br(p.qtd, casas) + (p.un ? ' ' + p.un : '') + (p.assumida ? ' (referência)' : '');
+    }
+    const kcal = p.cadastrado && p.vet != null ? br(p.vet, 1) : TRACO;
+    [p.refeicao || '', p.nome || '', qtd, kcal].forEach((txt, i) => {
+      const cel = document.createElement(i ? 'td' : 'th');
+      cel.textContent = txt;
+      tr.appendChild(cel);
+    });
+    corpo.appendChild(tr);
+  });
+}
 function pintarMacros(calc){
   const tab = el('macroTabela');
   const m = calc && calc.macros_distribuicao;
@@ -456,6 +500,8 @@ function pintar(calc, macros){
   pintarAdequacao('adequacao_vet', campos.adequacao_vet, 'do GET');
   pintarAdequacao('adequacao_ptn', campos.adequacao_ptn, 'da proteína/dia');
   pintarAlertas(calc && calc.alertas);
+  pintarValorCalorico(calc);
+  pintarPorcoes(macros);
   pintarMacros(calc);
   const nrs = calc && calc.imc_nrs;
   const caixa = el('imcNrs');
@@ -465,13 +511,16 @@ function pintar(calc, macros){
     el('imcNrsTexto').textContent = nrs ? nrs.texto : '';
   }
   const fonte = el('macroFonte');
-  if (macros){
-    if (fonte) fonte.textContent = 'Valores da tabela nutricional: ' + (macros.fonte || '') + ' × volume.';
+  if (macros && macros.calculado){
+    if (fonte) fonte.textContent = 'Valor calórico das porções: ' + (macros.fonte || '') + ' × volume. O número digitado substitui o cálculo até restaurar o automático, e o Salvar grava nesta avaliação.';
   } else if (fonte){
     const dieta = el('dieta').value;
+    const temPorcao = macros && macros.porcoes && macros.porcoes.length;
     fonte.textContent = dieta
-      ? 'A dieta "' + dieta + '" ainda não traz VET e macronutrientes. Cadastre os itens do cardápio com o mesmo nome do alimento (e a gramatura em g ou ml). '
-      : 'Este paciente não tem dieta no mapa.';
+      ? (temPorcao
+          ? 'A dieta "' + dieta + '" tem estas porções no cardápio. Digite o valor calórico para salvar, ou cadastre cada alimento com o mesmo nome e a gramatura. '
+          : 'A dieta "' + dieta + '" ainda não traz VET e macronutrientes. Cadastre os itens do cardápio com o mesmo nome do alimento (e a gramatura em g ou ml). ')
+      : 'Este paciente não tem dieta no mapa. Digite o valor calórico para salvar.';
     if (dieta && LINK_CADASTRO){
       const a = document.createElement('a');
       a.href = LINK_CADASTRO;
@@ -523,6 +572,12 @@ window.addEventListener('beforeprint', () => {
 window.addEventListener('afterprint', () => {
   document.querySelectorAll('details.clin-recolher').forEach(d => { d.open = d.dataset.estava === '1'; });
 });
+function imprimirEtiquetaCalorica(){
+  const p = new URLSearchParams({ data: DATA, mapa_id: MAPA_ID == null ? '' : MAPA_ID, vet: el('macro_vet').value || '' });
+  window.open('/nutricao/analise-nutricional/etiqueta-calorica?' + p.toString(), '_blank');
+}
+const btnEti = el('btnEtiquetaCalorica');
+if (btnEti) btnEti.addEventListener('click', imprimirEtiquetaCalorica);
 prepararEditaveis();
 recalcular();
 </script>
