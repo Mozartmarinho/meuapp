@@ -23,6 +23,7 @@ from integracao_manutencao import (  # noqa: E402
     montar_servico,
     numero_os_api,
     setor_vai_integracao,
+    texto_para_whatsapp,
 )
 from models import Chamado, ChamadoFoto, Cliente, Usuario, db, now_brasilia  # noqa: E402
 from password_utils import generate_password_hash  # noqa: E402
@@ -271,6 +272,72 @@ class IntegracaoManutencaoTest(unittest.TestCase):
         self.assertIn('OS300003', html)
         self.assertIn('Pintar a parede', html)
         self.assertIn('Não é manutenção da lavanderia', html)
+        self.assertIn('fa-whatsapp', html)
+        self.assertIn('fa-trash', html)
+        self.assertIn('data-apagar="%s"' % row.id, html)
+
+    def test_apagar_tira_da_tabela_e_mantem_chamado(self):
+        user = self._usuario('Eva')
+        chamado = self._chamado(user, 'OS400004')
+        row = IntegracaoManutencao(
+            chamado_id=chamado.id,
+            numero_os='OS400004',
+            setor='Elétrica',
+            envio_ok=False,
+            envio_erro='MeuSGS respondeu 401: chave inválida',
+            enviado_em=now_brasilia(),
+            servico='Trocar o disjuntor',
+        )
+        db.session.add(row)
+        db.session.commit()
+        evento = IntegracaoEvento(
+            integracao_id=row.id,
+            direcao='envio',
+            origem='post',
+            sucesso=False,
+            erro='chave inválida',
+        )
+        db.session.add(evento)
+        db.session.commit()
+        resp = self._login(user).post('/integracao-api/%s/apagar' % row.id)
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        self.assertIsNone(IntegracaoManutencao.query.get(row.id))
+        self.assertEqual(IntegracaoEvento.query.filter_by(integracao_id=row.id).count(), 0)
+        self.assertIsNotNone(Chamado.query.get(chamado.id))
+
+    def test_whatsapp_envia_texto_da_os(self):
+        user = self._usuario('Caio')
+        chamado = self._chamado(user, 'OS500005')
+        chamado.contato_abertura = '31988887777'
+        row = IntegracaoManutencao(
+            chamado_id=chamado.id,
+            numero_os='OS500005',
+            setor='Obra',
+            envio_ok=True,
+            situacao='aguardando_aceite',
+            solicitante='Hospital Teste',
+            servico='Data: 09/12/2026 15:21\nPintar a parede',
+            enviado_em=now_brasilia(),
+        )
+        db.session.add(row)
+        db.session.commit()
+        self.assertIn('OS500005', texto_para_whatsapp(row))
+        self.assertIn('Pintar a parede', texto_para_whatsapp(row))
+        capturado = {}
+
+        def falso(telefone, texto):
+            capturado['telefone'] = telefone
+            capturado['texto'] = texto
+            return {'ok': True}
+
+        with patch('whatsapp_pesagem.send_whatsapp', side_effect=falso):
+            resp = self._login(user).post(
+                '/integracao-api/%s/whatsapp' % row.id,
+                json={'telefone': '31988887777'},
+            )
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        self.assertEqual(capturado['telefone'], '31988887777')
+        self.assertIn('Pintar a parede', capturado['texto'])
         menu = self._login(user).get('/chamados')
         self.assertIn('Integração (API)', menu.get_data(as_text=True))
         self.assertLess(

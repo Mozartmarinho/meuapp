@@ -25,6 +25,12 @@
     <button class="btn btn-secondary btn-sm" type="button" id="btnConsultarPendentes">Consultar pendentes</button>
 </form>
 <p id="integracaoAviso" class="at-hint" hidden></p>
+<style>
+.int-acoes { display:flex; gap:6px; justify-content:flex-end; align-items:center; flex-wrap:wrap; }
+.int-ico { width:32px; height:32px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
+.int-wa { color:#128C7E; }
+.int-lixo { color:#b91c1c; }
+</style>
 
 <div class="card">
     <div class="table-scroll">
@@ -59,10 +65,18 @@
                     <td>{{ row.executado_por or '—' }}</td>
                     <td>{{ item.concluido_em or '—' }}</td>
                     <td>
-                        <button type="button" class="btn btn-secondary btn-sm" data-consultar="{{ row.id }}">Consultar</button>
-                        {% if not row.envio_ok %}
-                        <button type="button" class="btn btn-secondary btn-sm" data-reenviar="{{ row.id }}">Reenviar</button>
-                        {% endif %}
+                        <div class="int-acoes">
+                            <button type="button" class="btn btn-secondary btn-sm" data-consultar="{{ row.id }}">Consultar</button>
+                            {% if not row.envio_ok %}
+                            <button type="button" class="btn btn-secondary btn-sm" data-reenviar="{{ row.id }}">Reenviar</button>
+                            {% endif %}
+                            <button type="button" class="btn btn-secondary btn-sm int-ico int-wa" data-whatsapp="{{ row.id }}" data-fone="{{ item.telefone }}" title="Enviar pelo WhatsApp" aria-label="Enviar pelo WhatsApp">
+                                <i class="fab fa-whatsapp"></i>
+                            </button>
+                            <button type="button" class="btn btn-secondary btn-sm int-ico int-lixo" data-apagar="{{ row.id }}" data-os="{{ row.numero_os }}" title="Apagar da tabela" aria-label="Apagar">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
                     </td>
                 </tr>
                 <tr>
@@ -171,6 +185,39 @@
                 }
                 window.location.reload();
             }).catch(function () { mostrar('Falha ao reenviar.'); });
+        });
+    });
+    document.querySelectorAll('[data-whatsapp]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var fone = (btn.getAttribute('data-fone') || '').trim();
+            var destino = window.prompt('Telefone com DDD para enviar esta OS no WhatsApp:', fone);
+            if (!destino || !destino.trim()) return;
+            fetch('/integracao-api/' + btn.getAttribute('data-whatsapp') + '/whatsapp', {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify({ telefone: destino.trim() })
+            }).then(function (r) {
+                return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+            }).then(function (res) {
+                mostrar((res.data && res.data.message) || (res.ok ? 'Enviado no WhatsApp.' : 'Falha ao enviar no WhatsApp.'));
+            }).catch(function () { mostrar('Falha ao enviar no WhatsApp.'); });
+        });
+    });
+    document.querySelectorAll('[data-apagar]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var os = btn.getAttribute('data-os') || 'este envio';
+            if (!window.confirm('Apagar ' + os + ' da tabela de integração? O chamado continua no sistema.')) return;
+            post('/integracao-api/' + btn.getAttribute('data-apagar') + '/apagar').then(function (res) {
+                if (!res.ok) {
+                    mostrar((res.data && res.data.message) || 'Falha ao apagar.');
+                    return;
+                }
+                window.location.reload();
+            }).catch(function () { mostrar('Falha ao apagar.'); });
         });
     });
 })();

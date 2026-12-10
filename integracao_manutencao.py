@@ -119,12 +119,18 @@ class IntegracaoEvento(db.Model):
 def _carregar_arquivo():
     if not _ARQUIVO_LOCAL.is_file():
         return
-    for linha in _ARQUIVO_LOCAL.read_text(encoding='utf-8').splitlines():
+    texto = _ARQUIVO_LOCAL.read_text(encoding='utf-8-sig')
+    for linha in texto.splitlines():
         linha = linha.strip()
         if not linha or linha.startswith('#') or '=' not in linha:
             continue
         chave, valor = linha.split('=', 1)
-        os.environ.setdefault(chave.strip(), valor.strip())
+        chave = chave.strip()
+        valor = valor.strip().strip('"').strip("'")
+        if not chave or not valor:
+            continue
+        if not (os.environ.get(chave) or '').strip():
+            os.environ[chave] = valor
 
 
 def configuracao():
@@ -580,8 +586,44 @@ def receber_aviso(corpo, cabecalho, evento_cabecalho=None):
     return row
 
 
+def texto_para_whatsapp(row):
+    """Texto da OS para envio direto no WhatsApp."""
+    linhas = ['OS %s' % (row.numero_os or '—')]
+    if row.setor:
+        linhas.append('Setor: %s' % row.setor)
+    if row.solicitante:
+        linhas.append('Solicitante: %s' % row.solicitante)
+    if row.mesa:
+        linhas.append('Mesa: %s' % row.mesa)
+    if row.os_sgs:
+        linhas.append('OS MeuSGS: %s' % row.os_sgs)
+    situacao = rotulo_situacao(row.situacao, row.envio_ok)
+    if situacao and situacao != '—':
+        linhas.append('Situação: %s' % situacao)
+    linhas.append('')
+    linhas.append((row.servico or '').strip() or '—')
+    if row.o_que_foi_feito:
+        linhas.append('')
+        linhas.append('O que foi feito: %s' % row.o_que_foi_feito.strip())
+    if row.recusa_motivo:
+        linhas.append('')
+        linhas.append('Motivo da recusa: %s' % row.recusa_motivo.strip())
+    return '\n'.join(linhas).strip()
+
+
+def apagar_registro(row):
+    """Remove o envio da tabela de auditoria. O chamado local permanece."""
+    if row is None:
+        return
+    IntegracaoEvento.query.filter_by(integracao_id=row.id).delete(synchronize_session=False)
+    db.session.delete(row)
+    db.session.commit()
+
+
 def listar_registros(busca='', situacao='', limite=200):
-    consulta = IntegracaoManutencao.query
+    from sqlalchemy.orm import joinedload
+
+    consulta = IntegracaoManutencao.query.options(joinedload(IntegracaoManutencao.chamado))
     termo = (busca or '').strip()
     if termo:
         like = '%' + termo + '%'

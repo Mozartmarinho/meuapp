@@ -5,6 +5,7 @@ from integracao_manutencao import (
     IntegracaoErro,
     IntegracaoManutencao,
     SITUACOES,
+    apagar_registro,
     consultar_pendentes,
     consultar_registro,
     configuracao,
@@ -15,6 +16,7 @@ from integracao_manutencao import (
     listar_registros,
     receber_aviso,
     rotulo_situacao,
+    texto_para_whatsapp,
 )
 from models import Usuario, fmt_brasilia
 
@@ -42,6 +44,7 @@ def registrar_rotas_integracao(main, menu_map):
         cfg = configuracao()
         linhas = []
         for row in registros:
+            chamado = row.chamado
             linhas.append({
                 'row': row,
                 'situacao_rotulo': rotulo_situacao(row.situacao, row.envio_ok),
@@ -51,6 +54,7 @@ def registrar_rotas_integracao(main, menu_map):
                 'fotos_envio': fotos_envio(row),
                 'fotos_retorno': fotos_retorno(row),
                 'eventos': eventos_de(row),
+                'telefone': ((chamado.contato_abertura if chamado else '') or '').strip(),
             })
         return render_template(
             'integracao_api.html',
@@ -106,6 +110,33 @@ def registrar_rotas_integracao(main, menu_map):
             'duplicado': bool(resultado.get('duplicado')),
         }), codigo
 
+    @main.route('/integracao-api/<int:registro_id>/whatsapp', methods=['POST'])
+    def integracao_api_whatsapp(registro_id):
+        if not _usuario():
+            return jsonify({'ok': False, 'message': 'Faça login para continuar.'}), 401
+        row = IntegracaoManutencao.query.get_or_404(registro_id)
+        corpo = request.get_json(silent=True) or {}
+        telefone = (corpo.get('telefone') or request.form.get('telefone') or '').strip()
+        if not telefone and row.chamado is not None:
+            telefone = (row.chamado.contato_abertura or '').strip()
+        from whatsapp_pesagem import send_whatsapp
+        resultado = send_whatsapp(telefone, texto_para_whatsapp(row)) or {}
+        if resultado.get('ok') is False or resultado.get('error'):
+            return jsonify({
+                'ok': False,
+                'message': resultado.get('error') or 'Falha ao enviar no WhatsApp.',
+            }), 400
+        return jsonify({'ok': True, 'message': 'Enviado no WhatsApp.'})
+
+    @main.route('/integracao-api/<int:registro_id>/apagar', methods=['POST'])
+    def integracao_api_apagar(registro_id):
+        if not _usuario():
+            return jsonify({'ok': False, 'message': 'Faça login para continuar.'}), 401
+        row = IntegracaoManutencao.query.get_or_404(registro_id)
+        numero = row.numero_os
+        apagar_registro(row)
+        return jsonify({'ok': True, 'message': 'Envio %s apagado da tabela.' % numero})
+
     @main.route('/api/integracoes/manutencao/aviso', methods=['POST'])
     def integracao_manutencao_aviso():
         corpo = request.get_data() or b''
@@ -126,3 +157,5 @@ def registrar_rotas_integracao(main, menu_map):
     menu_map['main.integracao_api_consultar_pendentes'] = 'integracao_api'
     menu_map['main.integracao_api_consultar'] = 'integracao_api'
     menu_map['main.integracao_api_reenviar'] = 'integracao_api'
+    menu_map['main.integracao_api_whatsapp'] = 'integracao_api'
+    menu_map['main.integracao_api_apagar'] = 'integracao_api'
