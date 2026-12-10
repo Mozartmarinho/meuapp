@@ -35,6 +35,7 @@ from nutricao_tenant import (
     usuario_ve_todos_clientes,
     label_cliente_nutricao,
     current_cliente,
+    HFI_NOME,
 )
 from nutricao_service import (
     seed_nutricao,
@@ -2968,11 +2969,14 @@ def cardapios():
     dieta_id = request.args.get('dieta_id', type=int)
     dieta_sel = _get_scoped_or_404(NutDieta, dieta_id) if dieta_id else None
     dietas_list = _list_dietas_db(somente_ativas=True)
+    cli = current_cliente()
+    rotacao = 'semana' if cli and (cli.nome or '').strip().upper() == HFI_NOME else 'mes'
     return render_template(
         'nutricao_cardapios.html',
         dietas=dietas_list,
         dieta_sel=dieta_sel.to_dict() if dieta_sel else None,
         opcoes=CARDAPIO_OPCOES,
+        rotacao_cardapio=rotacao,
         **active('cadastro_cardapios')
     )
 

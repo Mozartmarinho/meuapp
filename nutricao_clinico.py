@@ -294,7 +294,8 @@ def _cardapio_liquidas(nome, data_ref):
     )
     if not rows:
         return None
-    dia = data_ref.day if data_ref else None
+    from nutricao_service import dia_cardapio_da_data
+    dia = dia_cardapio_da_data(data_ref) if data_ref else None
 
     def _com_item(row):
         return bool(_porcoes_do_cardapio(row.get_itens(), row.tipo))
@@ -321,7 +322,8 @@ def _cardapio_da_refeicao(nome, meal, data_ref):
             entradas.append(entry)
     if not entradas:
         return None
-    dia = data_ref.day if data_ref else None
+    from nutricao_service import dia_cardapio_da_data
+    dia = dia_cardapio_da_data(data_ref) if data_ref else None
     entradas.sort(key=lambda e: (e[1] == dia, e[2] or 0), reverse=True)
     return _CardapioResolvido(entradas[0])
 

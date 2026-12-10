@@ -1960,8 +1960,67 @@ def _indice_cardapios_dieta(dieta, dieta_id):
     return _CARDAPIO_POR_DIETA[key]
 
 
+# Ipanema gira em ciclo de 4 semanas (segunda a domingo).
+# A âncora é a segunda 04/01/2027, primeira semana do cardápio de janeiro.
+# Bonsucesso continua pelo dia do mês (1 a 31). O cadastro de um hospital
+# não entra no índice do outro.
+ANCORA_CICLO_CARDAPIO = date(2027, 1, 4)
+SEMANAS_CICLO_CARDAPIO = 4
+DIAS_CICLO_CARDAPIO = (
+    'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo',
+)
+_CARDAPIO_SEMANA_CACHE = {}
+
+
+def cliente_usa_cardapio_semanal(cliente_id=None):
+    """Hospital Federal de Ipanema usa o ciclo de semanas. Os demais, o dia do mês."""
+    from nutricao_tenant import HFI_NOME, current_cliente, current_cliente_id
+
+    cid = current_cliente_id() if cliente_id is None else cliente_id
+    if not cid:
+        return False
+    cached = _CARDAPIO_SEMANA_CACHE.get(cid)
+    if cached is not None:
+        return cached
+    cli = current_cliente()
+    if cli is not None and getattr(cli, 'id', None) == cid:
+        nome = cli.nome or ''
+    else:
+        from models import Cliente
+        row = Cliente.query.get(cid)
+        nome = (row.nome or '') if row else ''
+    flag = nome.strip().upper() == HFI_NOME
+    _CARDAPIO_SEMANA_CACHE[cid] = flag
+    return flag
+
+
+def slot_ciclo_cardapio(data_ref, ancora=None, semanas=None):
+    """Posição 1–28 no ciclo: semana 1 segunda = 1, semana 4 domingo = 28."""
+    ancora = ancora or ANCORA_CICLO_CARDAPIO
+    semanas = semanas or SEMANAS_CICLO_CARDAPIO
+    delta = (data_ref - ancora).days
+    semana = (delta // 7) % semanas
+    return semana * 7 + data_ref.weekday() + 1
+
+
+def dia_semana_do_slot(slot):
+    indice = (int(slot) - 1) % 7
+    return DIAS_CICLO_CARDAPIO[indice]
+
+
+def dia_cardapio_da_data(data_ref, cliente_id=None):
+    """Dia gravado em nut_cardapios.dia_mes para esta data e este hospital."""
+    if not data_ref:
+        return None
+    if cliente_usa_cardapio_semanal(cliente_id):
+        return slot_ciclo_cardapio(data_ref)
+    return data_ref.day
+
+
 def find_cardapio_for_meal(dieta, meal, data_ref=None, dieta_id=None, exigir_dieta=False):
-    """Melhor cardápio para dieta + horário (opcionalmente dia do mês).
+    """Melhor cardápio para dieta + horário.
+
+    Bonsucesso compara o dia do mês. Ipanema compara a semana do ciclo.
 
     Preferência por dieta_id (FK) quando disponível — alinha com join futuro
     em NutPrecoDietaTipo (dieta × tipo_refeicao / hr_*).
@@ -1975,7 +2034,7 @@ def find_cardapio_for_meal(dieta, meal, data_ref=None, dieta_id=None, exigir_die
         entries = cardapios_por_refeicao().get(meal) or []
     if not entries:
         return None
-    dia = data_ref.day if data_ref else None
+    dia = dia_cardapio_da_data(data_ref) if data_ref else None
     dieta_id_int = None
     if dieta_id:
         try:

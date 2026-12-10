@@ -96,9 +96,18 @@
             <select class="form-control" id="f-grupo"></select>
           </div>
           <div class="form-row cardapio-meta">
-            <div class="form-group" style="max-width:100px">
+            <div class="form-group" id="grupo-dia-mes" style="max-width:100px">
               <label class="form-label">Dia mês <span id="f-mes-atual" class="mes-atual"></span></label>
               <input class="form-control" type="number" min="1" max="31" id="f-dia-mes" value="1" oninput="aoMudarDiaMes()">
+            </div>
+            <div class="form-group" id="grupo-semana" style="max-width:140px" hidden>
+              <label class="form-label">Semana <span id="f-ciclo-atual" class="mes-atual"></span></label>
+              <select class="form-control" id="f-semana" onchange="aoMudarSemana()">
+                <option value="1">Semana 1</option>
+                <option value="2">Semana 2</option>
+                <option value="3">Semana 3</option>
+                <option value="4">Semana 4</option>
+              </select>
             </div>
             <div class="form-group" style="max-width:180px">
               <label class="form-label">Dia da semana</label>
@@ -767,7 +776,11 @@
 const OPCOES = {{ opcoes|tojson }};
 const DIETAS = {{ dietas|tojson }};
 const DIETA_SEL_INIT = {{ (dieta_sel or none)|tojson }};
+const ROTACAO_CARDAPIO = {{ (rotacao_cardapio or 'mes')|tojson }};
 const NOMES_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const ORDEM_CICLO = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
+const CICLO_SEMANAS = 4;
+const ANCORA_CICLO = new Date(2027, 0, 4);
 const HORARIOS_PEQUENAS = ['desjejum', 'colacao', 'merenda', 'ceia'];
 const HORARIOS_GRANDES = ['almoco', 'jantar'];
 const HR_KEYS = ['desjejum', 'colacao', 'almoco', 'merenda', 'jantar', 'ceia'];
@@ -1255,12 +1268,46 @@ function dietaPayload(){
 
 const DIAS_CADASTRO_CARDAPIO = 31;
 
+function rotacaoSemanal(){
+  return ROTACAO_CARDAPIO === 'semana';
+}
+
+function aplicarModoRotacao(){
+  const semanal = rotacaoSemanal();
+  const diaBox = document.getElementById('grupo-dia-mes');
+  const semBox = document.getElementById('grupo-semana');
+  if (diaBox) diaBox.hidden = semanal;
+  if (semBox) semBox.hidden = !semanal;
+}
+
+function posicaoCiclo(data){
+  const dia = new Date(data.getFullYear(), data.getMonth(), data.getDate());
+  const delta = Math.round((dia - ANCORA_CICLO) / 86400000);
+  const semana = ((Math.floor(delta / 7) % CICLO_SEMANAS) + CICLO_SEMANAS) % CICLO_SEMANAS;
+  const wd = dia.getDay();
+  const idx = wd === 0 ? 6 : wd - 1;
+  return { semana: semana + 1, idx: idx, slot: semana * 7 + idx + 1, nome: ORDEM_CICLO[idx] };
+}
+
+function slotSelecionado(){
+  const sem = parseInt(document.getElementById('f-semana').value, 10) || 1;
+  const nome = document.getElementById('f-dia-semana').value;
+  let idx = ORDEM_CICLO.indexOf(nome);
+  if (idx < 0) idx = 0;
+  return (Math.min(CICLO_SEMANAS, Math.max(1, sem)) - 1) * 7 + idx + 1;
+}
+
 function diasNoMesAtual(){
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
 }
 
 function diaSelecionado(){
+  if (rotacaoSemanal()){
+    const slot = slotSelecionado();
+    document.getElementById('f-dia-mes').value = slot;
+    return slot;
+  }
   let n = parseInt(document.getElementById('f-dia-mes').value, 10);
   if (!n || n < 1) n = 1;
   if (n > DIAS_CADASTRO_CARDAPIO) n = DIAS_CADASTRO_CARDAPIO;
@@ -1268,6 +1315,13 @@ function diaSelecionado(){
 }
 
 function sincronizarSemanaPeloDia(){
+  if (rotacaoSemanal()){
+    const slot = diaSelecionado();
+    document.getElementById('f-dia-mes').value = slot;
+    const ciclo = document.getElementById('f-ciclo-atual');
+    if (ciclo) ciclo.textContent = '(ciclo de 4 semanas)';
+    return;
+  }
   const now = new Date();
   const dia = diaSelecionado();
   const input = document.getElementById('f-dia-mes');
@@ -1311,6 +1365,17 @@ function diaMesPelaSemana(nome){
 }
 
 function aplicarDiaHoje(){
+  aplicarModoRotacao();
+  if (rotacaoSemanal()){
+    const pos = posicaoCiclo(new Date());
+    document.getElementById('f-semana').value = String(pos.semana);
+    const sel = document.getElementById('f-dia-semana');
+    if (sel && [...sel.options].some(o => o.value === pos.nome)) sel.value = pos.nome;
+    document.getElementById('f-dia-mes').value = pos.slot;
+    const ciclo = document.getElementById('f-ciclo-atual');
+    if (ciclo) ciclo.textContent = '(ciclo de 4 semanas)';
+    return;
+  }
   document.getElementById('f-dia-mes').value = new Date().getDate();
   sincronizarSemanaPeloDia();
 }
@@ -1349,8 +1414,17 @@ function aoMudarDiaMes(){
 
 function aoMudarDiaSemana(){
   if (aplicandoDia) return;
+  if (rotacaoSemanal()){
+    mostrarCardapioDoDia();
+    return;
+  }
   const nome = document.getElementById('f-dia-semana').value;
   document.getElementById('f-dia-mes').value = diaMesPelaSemana(nome);
+  mostrarCardapioDoDia();
+}
+
+function aoMudarSemana(){
+  if (aplicandoDia) return;
   mostrarCardapioDoDia();
 }
 
@@ -1779,6 +1853,7 @@ function fecharCardapioModal(){
 
 document.addEventListener('DOMContentLoaded', function(){
   initCombos();
+  aplicarModoRotacao();
   prepararCamposSugestao();
   renderTodosExtras();
 
